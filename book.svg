@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="440" viewBox="0 0 440 440">
+<defs>
+ <linearGradient id="cover" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#7acaff"/><stop offset=".18" stop-color="#4cabff"/><stop offset=".6" stop-color="#1884ff"/><stop offset="1" stop-color="#0560e7"/></linearGradient>
+ <linearGradient id="edge"><stop stop-color="#074fc2"/><stop offset=".8" stop-color="#0036af"/><stop offset="1" stop-color="#197aff"/></linearGradient>
+ <linearGradient id="pages" x2="0" y2="1"><stop stop-color="#b3cef2"/><stop offset=".5" stop-color="white"/><stop offset="1" stop-color="#cedefa"/></linearGradient>
+ <linearGradient id="silver" x2="0" y2="1"><stop stop-color="#aac0df"/><stop offset=".25" stop-color="white"/><stop offset=".52" stop-color="#f6fbff"/><stop offset=".82" stop-color="#8fa3bf"/><stop offset="1" stop-color="#ced8e5"/></linearGradient>
+ <linearGradient id="white" x2=".35" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#e6f3ff"/></linearGradient>
+ <linearGradient id="green" x2="0" y2="1"><stop stop-color="#67e9b5"/><stop offset="1" stop-color="#09bc87"/></linearGradient>
+ <linearGradient id="orange" x2="0" y2="1"><stop stop-color="#ffd065"/><stop offset="1" stop-color="#ff9618"/></linearGradient>
+ <linearGradient id="pink" x2="0" y2="1"><stop stop-color="#ff9185"/><stop offset="1" stop-color="#ff5367"/></linearGradient>
+ <filter id="shadow" x="-60%" y="-60%" width="220%" height="240%"><feDropShadow dx="3" dy="18" stdDeviation="15" flood-color="#124da4" flood-opacity=".28"/></filter>
+ <filter id="lift" x="-50%" y="-50%" width="200%" height="220%"><feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#013685" flood-opacity=".36"/></filter>
+ <g id="ring"><circle cx="121" cy="0" r="12" fill="#9cdfff"/><circle cx="121" cy="-1" r="11" fill="#084eba"/><rect x="76" y="-8" width="49" height="16" rx="8" fill="url(#silver)" filter="url(#lift)"/></g>
+ <path id="spark" d="M0 -15 Q2 -2 14 0 Q2 2 0 15 Q-2 2 -14 0 Q-2 -2 0 -15" fill="white"/>
+</defs>
+<use href="#spark" transform="translate(52 156) scale(.8)"/><use href="#spark" transform="translate(346 62) scale(1.15)"/><use href="#spark" transform="translate(380 94) scale(.55)"/><use href="#spark" transform="translate(97 352) scale(.63)"/>
+<g transform="rotate(-11 218 225)">
+ <rect x="101" y="79" width="240" height="290" rx="29" fill="url(#edge)" filter="url(#shadow)"/>
+ <rect x="105" y="72" width="231" height="291" rx="26" fill="url(#pages)"/>
+ <path d="M156 359H307Q331 359 331 335V104M156 355H303Q327 355 327 331V104" fill="none" stroke="#aec7e9"/>
+ <g filter="url(#lift)">
+ <rect x="298" y="106" width="56" height="54" rx="11" fill="url(#pink)"/>
+ <rect x="298" y="167" width="56" height="54" rx="11" fill="url(#orange)"/>
+ <rect x="298" y="228" width="56" height="54" rx="11" fill="url(#green)"/>
+ </g>
+ <rect x="92" y="63" width="233" height="290" rx="28" fill="url(#edge)"/>
+ <rect x="92" y="60" width="231" height="288" rx="27" fill="url(#cover)" stroke="#82cdff" stroke-width="2"/>
+ <path d="M148 61V348" stroke="#005bdb" opacity=".32" stroke-width="3"/><path d="M151 61V348" stroke="white" opacity=".18" stroke-width="2"/>
+ <use href="#ring" y="112"/><use href="#ring" y="173"/><use href="#ring" y="234"/><use href="#ring" y="295"/>
+ <g fill="url(#white)" filter="url(#lift)" stroke="white" stroke-width="2">
+ <circle cx="233" cy="174" r="36"/>
+ <path d="M171 260C171 205 295 205 295 260Q295 272 280 272H186Q171 272 171 260Z"/>
+ </g>
+</g>
+<g filter="url(#shadow)">
+ <circle cx="318" cy="317" r="60" fill="url(#white)" stroke="white" stroke-width="3"/>
+ <path d="M300 315V303A18 18 0 0 1 336 303V315" fill="none" stroke="#147aff" stroke-width="9"/>
+ <rect x="289" y="308" width="58" height="43" rx="10" fill="url(#cover)"/>
+ <circle cx="318" cy="326" r="6" fill="white"/><path d="M318 326V336" stroke="white" stroke-width="6" stroke-linecap="round"/>
+</g>
+</svg>
