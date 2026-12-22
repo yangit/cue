@@ -41,6 +41,7 @@ export function birthdays(contacts, now = new Date()) {
 export const lists = { phones: 'Phone', emails: 'Email', addresses: 'Address' }
 export const fields = {
   name: 'Full name',
+  aliases: 'Aliases',
   org: 'Company',
   title: 'Job title',
   telegram: 'Telegram',
@@ -176,6 +177,7 @@ export function vcard(c, photos = {}) {
     'UID:' + escape(c.source || c.id),
   ]
   for (const [f, k] of Object.entries({
+    aliases: 'NICKNAME',
     org: 'ORG',
     title: 'TITLE',
     telegram: 'X-TELEGRAM',
@@ -187,7 +189,9 @@ export function vcard(c, photos = {}) {
       rows.push(
         k +
           ':' +
-          (f === 'groups' ? split(c[f]).map(escape).join(',') : escape(c[f])),
+          (f === 'groups' || f === 'aliases'
+            ? split(c[f]).map(escape).join(',')
+            : escape(c[f])),
       )
   let i = 0
   for (const [f, k] of Object.entries({
@@ -275,6 +279,7 @@ function parseCard(text, warnings) {
     } else {
       const key = new Map([
         ['FN', 'name'],
+        ['NICKNAME', 'aliases'],
         ['UID', 'source'],
         ['BDAY', 'birthday'],
         ['ORG', 'org'],

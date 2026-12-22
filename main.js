@@ -1,5 +1,6 @@
 import { updatePanel, watchServer, reloadApp } from './updates.js'
 import { phoneDetails } from './phones.js'
+import { searchContacts } from './search.js'
 import { groupNames, groupPicker } from './groups.js'
 import { validateBackup, restoreContacts } from './restore.js'
 import {
@@ -34,7 +35,6 @@ import {
   csv,
   merge,
   same,
-  digits,
 } from './contacts.js'
 import {
   api,
@@ -574,25 +574,14 @@ function render() {
     $('[data-a=empty-trash]').hidden = empty
     if (empty) $('.workspace').classList.remove('show')
   }
-  const q = search.toLowerCase().trim()
-  const contacts = state.contacts
-    .filter(
-      (c) =>
-        (byBirthday ? dates.has(c.id) : matches(c, filter, group)) &&
-        (!q ||
-          [
-            ...Object.keys(fields).map((f) => c[f] ?? ''),
-            c.telegram ? '@' + c.telegram : '',
-            ...Object.keys(lists).flatMap((f) => c[f].map((x) => x.value)),
-          ].some((v) => v.toLowerCase().includes(q)) ||
-          (digits(q) &&
-            c.phones.some((x) => digits(x.value).includes(digits(q))))),
-    )
-    .sort(
-      (a, b) =>
-        (byBirthday && dates.get(a.id).date - dates.get(b.id).date) ||
-        a.name.localeCompare(b.name),
-    )
+  const contacts = searchContacts(
+    state.contacts
+      .filter((c) => (byBirthday ? dates.has(c.id) : matches(c, filter, group)))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    search,
+  )
+  if (byBirthday)
+    contacts.sort((a, b) => dates.get(a.id).date - dates.get(b.id).date)
   if (!contacts.some((c) => selected === c.id)) selected = contacts[0]?.id
   let letter = ''
   $('#list').innerHTML =
@@ -604,7 +593,10 @@ function render() {
               ? 'Within one month'
               : 'Later'
             : c.name[0].toUpperCase(),
-          head = first === letter ? '' : `<h5>${esc(first)}</h5>`
+          head =
+            first === letter || (!birthday && search.trim())
+              ? ''
+              : `<h5>${esc(first)}</h5>`
         letter = first
         const subtitle = profession(c)
         const name = `<span>${esc(c.name)}${subtitle ? `<small>${esc(subtitle)}</small>` : ''}</span>`
@@ -680,7 +672,7 @@ function detail() {
    .join(
      '',
    )}${c.telegram ? info(fields.telegram, '@' + c.telegram, 'telegram') : ''}</div>
- <div class="card">${['birthday', 'groups', 'notes']
+ <div class="card">${['aliases', 'birthday', 'groups', 'notes']
    .filter((f) => c[f])
    .map((f) => info(fields[f], c[f]))
    .join('')}</div>
@@ -747,6 +739,7 @@ function edit(c) {
     c.name ? 'Edit contact' : 'New contact',
     `
  ${input('Full name', 'name', c.name, 'text', 'required autofocus')}
+ ${input('Aliases', 'aliases', c.aliases, 'text', 'placeholder="Ben, Беня"')}
  <div class="pair">${input('Company', 'org', c.org)}${c.title?.trim() ? input('Job title', 'title', c.title) : ''}</div>
  ${input('Telegram', 'telegram', c.telegram ? '@' + c.telegram : '', 'text', 'placeholder="@username" autocapitalize="none" spellcheck="false"')}
  ${Object.keys(lists)
@@ -853,7 +846,7 @@ function importForm(text = '') {
  <div class="pair">${btn('example', 'Insert example', '', 'text')}${btn('file', 'Choose file', 'file-up', 'text')}</div>
  <input hidden type="file" id="source" accept=".vcf,.vcard,.csv,.txt">
  <label>Contact data<textarea name="source" class="paste" required autofocus placeholder="${esc(example)}">${esc(text)}</textarea></label>
- <small>CSV header: name,phone,email,org,title,telegram,birthday,groups,notes</small>
+ <small>CSV header: name,aliases,phone,email,org,title,telegram,birthday,groups,notes</small>
  ${actions('Parse')}`,
     (data) => reviewImport(data.get('source')),
   )
@@ -867,6 +860,7 @@ const describeItem = (field, item) =>
 const describeHTML = (c) =>
   [
     esc(c.name),
+    esc(c.aliases),
     esc(c.org),
     esc(c.title),
     c.telegram && '@' + esc(c.telegram),

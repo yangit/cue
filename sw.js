@@ -9,6 +9,7 @@ const assets = [
   'main.js',
   'vault.js',
   'contacts.js',
+  'search.js',
   'groups.js',
   'restore.js',
   'phones.js',
