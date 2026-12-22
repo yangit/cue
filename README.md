@@ -6,7 +6,7 @@
     <a href="https://yangit.github.io/cue/"><img src="https://img.shields.io/badge/Launch%20Cue-%E2%86%97-0675eb?style=for-the-badge" alt="Launch Cue"></a>
     <a href="#quick-start"><img src="https://img.shields.io/badge/Quick%20start-243449?style=for-the-badge" alt="Quick start"></a>
   </p>
-  <p><a href="#install">Install</a> · <a href="#import-contacts">Import</a> · <a href="#dropbox-sync">Dropbox</a> · <a href="#backups-and-restore">Backups</a> · <a href="#self-hosting">Self-host</a> · <a href="#faq">FAQ</a></p>
+  <p><a href="#install">Install</a> · <a href="#import-contacts">Import</a> · <a href="#dropbox-sync">Dropbox</a> · <a href="#data-portability-and-backups">Exports &amp; backups</a> · <a href="#device-unlock-and-sign-out">Passkeys</a> · <a href="#self-hosting">Self-host</a> · <a href="#faq">FAQ</a></p>
 </div>
 
 ![Desktop preview of Cue with sample contacts, groups and actions for a selected contact](screenshots/contacts.png)
@@ -110,21 +110,39 @@ On the welcome screen choose **Connect Dropbox**, sign in to the same Dropbox ac
 
 **Settings → Sync now** shows live progress. If two devices change the same field differently, open **Conflicts** and compare the original, local and Dropbox versions. Choose a value, edit it manually or keep both where available. **Review later** keeps both versions for a later decision.
 
-## Backups and restore
+## Data portability and backups
 
-| What you need | Choose |
-| --- | --- |
-| A private copy of the full vault | **Settings → Download encrypted backup** |
-| A fresh device without Dropbox | **Restore backup** on the welcome screen, then the original password |
-| An existing vault | **Settings → Restore encrypted backup**, select the `.vault` file and enter its original password |
-| Contacts for another address book | **Settings → Export vCard**, **Copy all VCF** or **Export CSV** |
+Use **Settings → Download encrypted backup** to recover your contacts in Cue. Choose **Export vCard** to move them to another address book or **Export CSV** to review them in a spreadsheet.
 
-Preview the counts before restoring. **Merge** adds missing contact IDs and keeps local versions of matching IDs, including Trash. **Replace** applies the backup versions and moves contacts absent from the backup to Trash. These changes sync to Dropbox if connected. The current vault password stays the same.
+| What’s included | Encrypted backup (`.vault`) | vCard 3.0 (`.vcf`) | CSV |
+| --- | :---: | :---: | :---: |
+| Active contacts | Yes | Yes | Yes |
+| Photos | Yes | Yes | No |
+| Contacts in Trash | Yes | No | No |
+| Phone edit times | Yes | No | No |
+| Last synced versions and unresolved conflicts | Yes | No | No |
+| Password protection | Yes | No | No |
 
 > [!WARNING]
-> vCard, CSV and clipboard exports are **unencrypted**. They exclude Trash. CSV also excludes photos.
+> **Export vCard**, **Copy all VCF** and **Export CSV** produce unencrypted data, including private notes. Anyone with access to the file or clipboard can read it.
 
-Keep independent backups even if you sync. Clearing website data, storage eviction or removing an installation can erase local changes. Test restoring in a separate browser profile before removing your original vault. Backups exclude Dropbox credentials.
+### What travels with a vCard?
+
+Cue exports full names, companies, job titles, birthdays, notes, embedded photos and all phone numbers, emails and addresses. It writes phone numbers in their current order and each address as a single text field. Another app may reorder numbers or interpret names and addresses differently.
+
+Cue can read back groups (`CATEGORIES`), Telegram usernames (`X-TELEGRAM`) and custom labels (`X-ABLabel`). Other apps may ignore these fields. If they matter to you, try sharing one contact and check it in the destination app before moving the rest.
+
+Each vCard includes a contact identifier (`UID`) that helps Cue find possible duplicates. Importing a VCF or CSV creates new Cue records for the contacts you accept. It does not resume the original Dropbox sync history. Review possible duplicates before saving.
+
+### Backups and restore
+
+Keep a backup away from your device, even if you sync. Dropbox sync also propagates deletions. Before clearing browser data or removing Cue, test your backup in a separate browser profile.
+
+1. On a fresh device, select **Restore backup** on the welcome screen. In an existing vault, choose **Settings → Restore encrypted backup**.
+2. Select the `.vault` file, enter its original password and review the contact and Trash counts.
+3. If you already have a vault, choose **Merge** to add missing contact IDs and keep local versions of matching IDs, including those in Trash. Choose **Replace** to apply backup versions and move contacts absent from the backup to Trash.
+
+Restoring into an existing vault keeps its password and syncs changes to connected devices. Backups exclude Dropbox credentials and device unlock keys. On a fresh device, reconnect Dropbox and set up your passkey separately.
 
 ## Device unlock and sign-out
 
@@ -132,7 +150,7 @@ Select **Remember me on this device** at the first vault password prompt or on a
 
 Cue requests verification when you reopen or refresh the app. If the browser blocks the prompt or the vault locked after 15 minutes of inactivity, tap **Unlock with biometrics**. Your device may offer a PIN or passcode. If the browser or passkey provider lacks WebAuthn PRF support, choose another provider or use your vault password. Enable this separately in each browser profile. Cue does not store your password.
 
-**Brave on macOS:** If you see “This passkey does not support PRF” after using Touch ID, retry **Create passkey** and choose a different provider in the passkey picker. A provider can support Touch ID without supporting the PRF feature Cue needs. Finish with **Verify passkey**.
+**Touch ID works but Cue says “This passkey does not support PRF”:** A fingerprint verifies your identity, but Cue also needs a feature called PRF to protect the vault key. In Brave on macOS, retry **Create passkey** and select a different provider in the passkey picker. Finish with **Verify passkey** and check that **Biometric unlock** says **Enabled**.
 
 **Lock vault** keeps device unlock enabled. **Log out and forget device** removes the local unlock key. **Force logout other devices** requires your vault password and Dropbox. It creates an encrypted checkpoint; other Cue 2 devices forget their unlock key and require the password when they next check Dropbox. Use **Stay connected** for automatic checks. Offline, disconnected or older clients and independent backups cannot be locked remotely. This does not revoke Dropbox access or change your vault password.
 
