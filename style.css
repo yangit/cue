@@ -191,6 +191,20 @@ button:disabled {
   color: #d82e37;
   margin-top: 16px;
 }
+.middle .bar .danger {
+  margin: 0;
+  white-space: nowrap;
+}
+.middle .bar [hidden] {
+  display: none;
+}
+.destructive {
+  background: #c62832;
+  color: white;
+}
+.destructive:hover {
+  background: #ad2029;
+}
 .stack {
   display: grid;
   gap: 11px;

@@ -7,7 +7,8 @@ import {
   create,
   unlock,
   deviceUnlock,
-  rememberDevice,
+  createPasskey,
+  prepareEnrollment,
   empty,
   load,
   commit,
@@ -38,6 +39,7 @@ import {
 import {
   api,
   edited,
+  purgeTrash,
   authorize,
   exchange,
   callback,
@@ -138,7 +140,77 @@ modal.addEventListener('submit', async (e) => {
     if (b) b.disabled = false
   }
 })
-const canRemember = !!window.PublicKeyCredential && !!navigator.credentials
+const canRemember =
+  !!window.PublicKeyCredential &&
+  !!navigator.credentials?.create &&
+  !!navigator.credentials?.get
+const deviceIssueKey = 'cue:deviceIssue:' + new URL(callback).pathname
+function deviceStatus() {
+  const issue = sessionStorage.getItem(deviceIssueKey)
+  const status = !canRemember
+    ? 'WebAuthn unavailable in this browser'
+    : disk.device
+      ? 'Enabled'
+      : 'Not configured'
+  return `<p><strong>Biometric unlock: ${status}</strong>${issue ? `<br>${esc(issue)}` : ''}</p>`
+}
+function enrollmentDialog(wrap) {
+  const abort = new AbortController()
+  let credential, step
+  const stage = (text) => {
+    step = text
+  }
+  function show() {
+    dialog(
+      'Remember this device',
+      credential
+        ? `<p>Passkey created. Select <strong>Verify passkey</strong> and approve the next prompt to finish enabling unlock on this browser.</p>${actions('Verify passkey')}`
+        : `<p>Create a passkey, then verify it in a second prompt. Choose a provider that supports PRF. Your device may use biometrics or a PIN.</p>${actions('Create passkey')}`,
+      async () => {
+        const form = modal.querySelector('form')
+        try {
+          if (!credential) {
+            step = 'Creating a PRF passkey'
+            credential = await createPasskey(disk.header, abort.signal)
+            if (form.isConnected) show()
+            return
+          }
+          step = 'Verifying the passkey and requesting PRF'
+          const { device, verifySaved } = await wrap(
+            credential,
+            abort.signal,
+            stage,
+          )
+          if (!form.isConnected) return
+          step = 'Saving the wrapped key'
+          await save(() => {}, { device })
+          step = 'Reading back and decrypting the saved vault'
+          try {
+            await verifySaved()
+          } catch (e) {
+            await save(() => {}, { device: null })
+            throw e
+          }
+          sessionStorage.removeItem(deviceIssueKey)
+          if (!form.isConnected) return
+          close()
+          notify('Biometric unlock verified and enabled on this browser.')
+        } catch (e) {
+          if (!form.isConnected) return
+          const reason =
+            e.name === 'NotAllowedError'
+              ? 'The browser blocked the request, it timed out, or verification was cancelled.'
+              : e.message
+          const issue = `${step}: ${reason}`
+          sessionStorage.setItem(deviceIssueKey, issue)
+          throw Error(issue)
+        }
+      },
+    )
+  }
+  show()
+  modal.addEventListener('close', () => abort.abort(), { once: true })
+}
 const rememberOption = `<label class="check"><input type="checkbox" name="device">Remember this device</label><small>Requires a verified passkey (biometrics or device PIN) on every unlock.</small>`
 const forceOption = `<label class="check"><input type="checkbox" name="force">Force logout other devices</label><small>Requires Dropbox. Other Cue 2 devices lock when they next connect.</small>`
 const tabs = new BroadcastChannel('cue:' + new URL(callback).pathname)
@@ -161,7 +233,7 @@ async function login(password, remember, force) {
   const original = disk
   const k =
     password == null
-      ? await deviceUnlock(original)
+      ? await deviceUnlock(original, controller.signal)
       : await unlock(password, original.header)
   const s = await open(k, original.header.id, original.packet)
   let token,
@@ -197,16 +269,10 @@ async function login(password, remember, force) {
   }
   const changed = generation !== (s.generation ?? null)
   if (changed && password == null) return forgetAndLock(true)
-  let device = changed && !force ? null : original.device
-  if (remember) {
-    try {
-      device = await rememberDevice(password, original.header)
-    } catch {
-      notify(
-        'Device unlock unavailable or cancelled. Continue using your password.',
-      )
-    }
-  }
+  const device = changed && !force ? null : original.device
+  const enrollment = remember
+    ? await prepareEnrollment(password, original.header)
+    : null
   controller.signal.throwIfAborted()
   const migrated = normalizeVault(s)
   if (
@@ -233,7 +299,9 @@ async function login(password, remember, force) {
   access = token
   key = k
   state = s
+  if (password == null) sessionStorage.removeItem(deviceIssueKey)
   start()
+  if (enrollment) enrollmentDialog(enrollment)
   if (force) notify('Other devices will lock on their next Dropbox check.')
 }
 function welcome() {
@@ -275,8 +343,14 @@ function welcome() {
           force,
         )
       } catch (err) {
-        fail(err)
+        if (useDevice && err.name === 'NotAllowedError')
+          notify(
+            'Passkey prompt cancelled or blocked. Tap Unlock with biometrics to retry or use your password.',
+          )
+        else fail(err)
         buttons.forEach((b) => (b.disabled = false))
+        if (form.force?.checked && disk.device)
+          form.querySelector('[data-a=device]').disabled = true
       }
     }
     if (disk.device) {
@@ -284,12 +358,20 @@ function welcome() {
       button.onclick = () => attempt(true)
       if (form.force)
         form.force.onchange = () => (button.disabled = form.force.checked)
+      if (
+        canRemember &&
+        !document.hidden &&
+        !sessionStorage.getItem('manualLock') &&
+        !location.search
+      )
+        attempt(true)
     }
     $('#unlock').onsubmit = async (e) => {
       e.preventDefault()
       await attempt(false)
     }
   }
+  sessionStorage.removeItem('manualLock')
 }
 async function install(header, k, s) {
   const next = {
@@ -343,6 +425,7 @@ window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.replace(callback)
 })
 function lock() {
+  sessionStorage.setItem('manualLock', '1')
   clearSession()
   location.replace(callback)
 }
@@ -428,7 +511,11 @@ function preview() {
   start()
 }
 function shell() {
-  root.innerHTML = `<div class="workspace"><aside></aside><div class="middle"><div class="bar">${tool('menu', 'Show sidebar', 'menu', 'mobile')}<h2></h2>${tool('new', 'New contact', 'plus')}</div><label class="search">${icon('search')}<input type="search" aria-label="Search contacts" placeholder="Search" value="${esc(search)}"></label><div id="list"></div></div><article></article></div>`
+  const action =
+    !group && filter === 'Trash'
+      ? btn('empty-trash', 'Empty Trash', '', 'danger')
+      : tool('new', 'New contact', 'plus')
+  root.innerHTML = `<div class="workspace"><aside></aside><div class="middle"><div class="bar">${tool('menu', 'Show sidebar', 'menu', 'mobile')}<h2></h2>${action}</div><label class="search">${icon('search')}<input type="search" aria-label="Search contacts" placeholder="Search" value="${esc(search)}"></label><div id="list"></div></div><article></article></div>`
   $('.search input').oninput = (e) => {
     search = e.target.value
     render()
@@ -475,6 +562,12 @@ function render() {
   const byBirthday = !group && filter === 'Birthdays'
   side(dates)
   $('.middle h2').textContent = filter
+  const trash = !group && filter === 'Trash'
+  if (trash) {
+    const empty = !state.contacts.some((c) => c.deleted)
+    $('[data-a=empty-trash]').hidden = empty
+    if (empty) $('.workspace').classList.remove('show')
+  }
   const q = search.toLowerCase().trim()
   const contacts = state.contacts
     .filter(
@@ -524,7 +617,7 @@ function render() {
         )
       })
       .join('') ||
-    `<div class="empty"><p>${q ? 'No results' : byBirthday ? 'No birthdays saved' : 'No contacts'}</p>${btn('import', 'Import contacts', '', 'text')}</div>`
+    `<div class="empty"><p>${q ? 'No results' : trash ? 'Trash is empty' : byBirthday ? 'No birthdays saved' : 'No contacts'}</p>${trash ? '' : btn('import', 'Import contacts', '', 'text')}</div>`
   detail()
 }
 const phoneHint = 'No country code. Check this number before calling.'
@@ -537,6 +630,11 @@ function detail() {
   const c = current()
   const back = tool('back', 'Back', 'chevron-left', 'mobile')
   if (!c) {
+    if (!group && filter === 'Trash') {
+      $('article').innerHTML =
+        `${back}<div class="empty">${search ? 'No contact selected' : 'Trash is empty'}</div>`
+      return
+    }
     $('article').innerHTML =
       `${back}<div class="empty"><img src="book.svg" alt=""><h2>${state.contacts.length ? 'No contact selected' : 'Your contacts start here'}</h2>${btn('new', 'New contact', 'plus', 'primary')}${btn('import', 'Import contacts', 'import', 'text')}</div>`
     return
@@ -576,7 +674,36 @@ function detail() {
    .filter((f) => c[f])
    .map((f) => info(fields[f], c[f]))
    .join('')}</div>
- ${!c.deleted ? btn('trash', 'Move to Trash', 'trash-2', 'danger') : ''}</div>`
+ ${c.deleted ? btn('purge', 'Delete permanently', 'trash-2', 'danger') : btn('trash', 'Move to Trash', 'trash-2', 'danger')}</div>`
+}
+function confirmPurge(contact) {
+  const contacts = contact ? [contact] : state.contacts.filter((c) => c.deleted)
+  if (!contacts.length) return
+  const target = contact
+    ? contact.name
+    : `all ${contacts.length} ${contacts.length === 1 ? 'contact' : 'contacts'} in Trash`
+  dialog(
+    `Permanently delete ${target}?`,
+    `<p>This removes ${contact ? 'this contact' : 'everything in Trash, including contacts hidden by search'} and unshared photos from this device and synced devices. This cannot be undone.</p>
+    <footer>${btn('close', 'Cancel')}<button type="submit" class="destructive">${contact ? 'Delete permanently' : 'Empty Trash'}</button></footer>`,
+    async () => {
+      if (syncing) throw Error('Wait for sync to finish.')
+      await save((s) => {
+        if (
+          !contact &&
+          s.contacts.filter((c) => c.deleted).length !== contacts.length
+        )
+          throw Error('Trash changed. Review it and try again.')
+        purgeTrash(s, contacts)
+      })
+      close()
+      $('.workspace').classList.remove('show')
+      if (!contact) search = $('.search input').value = ''
+      render()
+      syncAfterSave(0)
+      notify(contact ? 'Contact permanently deleted.' : 'Trash emptied.')
+    },
+  )
 }
 async function update(c) {
   const previous = current()
@@ -898,6 +1025,7 @@ function settings() {
  </div><small id="copyResult" role="status"></small>
  <h3>${icon('laptop')}Application</h3>${updatePanel()}
  <h3>${icon('lock-keyhole')}Security</h3>
+ ${!demo ? deviceStatus() : ''}
  ${!demo ? '<p>Locks after 15 minutes of inactivity. Passwords cannot be recovered.</p>' : ''}
  <div class="settingsActions">${btn('lock', demo ? 'Exit preview' : 'Lock vault', demo ? 'x' : 'lock-keyhole', 'secondary')}
  ${!demo && canRemember && !disk.device ? btn('remember', 'Remember this device', '', 'secondary') : ''}
@@ -1250,10 +1378,9 @@ async function action(a, v, b) {
       return forgetAndLock()
     case 'remember':
       return passwordDialog('Remember this device', false, async (password) => {
-        const device = await rememberDevice(password, disk.header)
-        await save(() => {}, { device })
-        settings()
-        notify('Device unlock enabled. Keep your vault password safe.')
+        const form = modal.querySelector('form')
+        const wrap = await prepareEnrollment(password, disk.header)
+        if (form.isConnected) enrollmentDialog(wrap)
       })
     case 'force':
       return passwordDialog(
@@ -1316,6 +1443,11 @@ async function action(a, v, b) {
     case 'trash':
       $('.workspace').classList.remove('show')
       return update({ ...c, deleted: !c.deleted })
+    case 'empty-trash':
+      return confirmPurge()
+    case 'purge':
+      if (c?.deleted) return confirmPurge(c)
+      return
     case 'copy':
       await navigator.clipboard.writeText(v)
       return notify('Copied')

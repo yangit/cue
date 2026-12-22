@@ -1,5 +1,5 @@
 import { uid, bytes, b64, validID, seal, open } from './vault.js'
-import { merge, same, normalizeContact } from './contacts.js'
+import { blank, merge, same, normalizeContact } from './contacts.js'
 
 // Public OAuth client ID for Cue. Self-hosters should use their own App Folder key.
 const appKey = 'txoo8gwrzk7oart'
@@ -129,6 +129,7 @@ export function api(access, signal) {
   return {
     get,
     put,
+    remove: (path) => request('files/delete_v2', { path }),
     account: async () =>
       (await request('users/get_current_account', null)).account_id,
     revoke: () => request('auth/token/revoke', null),
@@ -164,12 +165,62 @@ export async function checkpoint(box, key, header, rotate = false) {
   return next
 }
 export function edited(s, c) {
+  if (s.purged?.[c.id]) throw Error('This contact was permanently deleted.')
   normalizeContact(c)
   const index = s.contacts.findIndex((x) => x.id === c.id)
   if (index < 0 || !same(s.contacts[index], c)) s.contactsUpdatedAt = Date.now()
   if (index < 0) s.contacts.push(c)
   else s.contacts[index] = c
   s.pending[c.id] = true
+}
+function usesPhoto(s, photo) {
+  return (
+    s.contacts.some((c) => c.photo === photo) ||
+    [s.base, s.conflicts].some((table) =>
+      Object.values(table).some((entry) => entry.value.photo === photo),
+    )
+  )
+}
+
+// Keep only revision and cleanup metadata, never the purged contact itself.
+function forgetContact(s, id, rev, remote) {
+  const c = s.contacts.find((c) => c.id === id)
+  const photos = new Set(
+    [c?.photo, s.base[id]?.value.photo, s.conflicts[id]?.value.photo].filter(
+      Boolean,
+    ),
+  )
+  s.contacts = s.contacts.filter((c) => c.id !== id)
+  delete s.base[id]
+  delete s.conflicts[id]
+  const unused = [...photos].filter((photo) => !usesPhoto(s, photo))
+  for (const photo of unused) delete s.photos[photo]
+  s.purged ??= {}
+  if (remote) {
+    const cleanup = s.purged[id]?.photos
+    s.purged[id] = { rev, published: true, photos: cleanup || [] }
+    if (!cleanup?.length) delete s.pending[id]
+  } else {
+    s.purged[id] = { rev, photos: unused }
+    s.pending[id] = true
+  }
+  if (c) s.contactsUpdatedAt = Date.now()
+}
+
+export function purgeTrash(s, contacts) {
+  for (const c of contacts) {
+    if (
+      !c.deleted ||
+      !same(
+        c,
+        s.contacts.find((x) => x.id === c.id),
+      )
+    )
+      throw Error('Trash changed. Review it and try again.')
+    if (s.conflicts[c.id])
+      throw Error('Resolve sync conflicts in Trash before deleting.')
+  }
+  for (const c of contacts) forgetContact(s, c.id, s.base[c.id]?.rev, false)
 }
 export async function synchronize(
   box,
@@ -190,6 +241,16 @@ export async function synchronize(
     const { rev, data } = await box.get(path(id))
     const r = await open(key, header.id + ':' + id, data)
     if (r.id !== id) throw Error('Contact identity mismatch.')
+    if (r.purged) return (s) => forgetContact(s, id, rev, true)
+    if (read().purged?.[id])
+      return (s) => {
+        const marker = s.purged[id]
+        marker.rev = rev
+        marker.published = false
+        if (validID(r.photo) && !marker.photos.includes(r.photo))
+          marker.photos.push(r.photo)
+        s.pending[id] = true
+      }
     normalizeContact(r)
     let image
     if (r.photo && !read().photos[r.photo]) {
@@ -233,6 +294,7 @@ export async function synchronize(
         !id ||
         entry['.tag'] !== 'file' ||
         read().base[id]?.rev === entry.rev ||
+        read().purged?.[id]?.rev === entry.rev ||
         read().conflicts[id]?.rev === entry.rev
       )
         continue
@@ -268,7 +330,18 @@ export async function synchronize(
     for (let attempt = 0; attempt < 4; attempt++) {
       const s = read()
       if (!s.pending[id] || s.conflicts[id]) break
-      const c = s.contacts.find((x) => x.id === id)
+      const marker = s.purged?.[id]
+      if (marker?.published) break
+      // Older clients expect a full contact shape even for deleted records.
+      const c = marker
+        ? {
+            ...blank(),
+            id,
+            deleted: true,
+            purged: true,
+            name: 'Deleted contact',
+          }
+        : s.contacts.find((x) => x.id === id)
       if (c.photo && s.base[id]?.value.photo !== c.photo) {
         const p = '/p-' + c.photo,
           scope = header.id + ':photo:' + c.photo
@@ -287,9 +360,14 @@ export async function synchronize(
         const { rev } = await box.put(
           path(id),
           await seal(key, header.id + ':' + id, c),
-          s.base[id]?.rev,
+          marker?.rev ?? s.base[id]?.rev,
         )
         await save((next) => {
+          if (marker) {
+            Object.assign(next.purged[id], { rev, published: true })
+            if (!marker.photos.length) delete next.pending[id]
+            return
+          }
           next.base[id] = { value: c, rev }
           if (
             same(
@@ -307,6 +385,24 @@ export async function synchronize(
       }
     }
     report({ phase: 'Uploading', done: uploaded, total: uploads.length })
+  }
+  // Only remove unshared files after all deletion markers are durable.
+  // Retain pending work across interrupted uploads or cleanup requests.
+  for (const id of uploads) {
+    const marker = read().purged?.[id]
+    if (!marker?.published || !read().pending[id]) continue
+    for (const photo of marker.photos) {
+      if (!validID(photo) || usesPhoto(read(), photo)) continue
+      try {
+        await box.remove('/p-' + photo)
+      } catch (e) {
+        if (!e.code?.includes('not_found')) throw e
+      }
+    }
+    await save((s) => {
+      s.purged[id].photos = []
+      delete s.pending[id]
+    })
   }
   await save((s) => {
     s.last = Date.now()

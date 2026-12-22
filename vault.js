@@ -79,26 +79,29 @@ export async function unlock(password, h) {
   return aes(decode(await passwordKey(password, h)))
 }
 
-async function deviceKey(device) {
+async function deviceKey(device, signal) {
   const assertion = await navigator.credentials.get({
+    signal,
     publicKey: {
       challenge: random(32),
-      allowCredentials: [
-        { type: 'public-key', id: decode(device.id), transports: ['internal'] },
-      ],
+      allowCredentials: [{ type: 'public-key', id: decode(device.id) }],
       userVerification: 'required',
       extensions: { prf: { eval: { first: decode(device.salt) } } },
     },
   })
   const secret = assertion.getClientExtensionResults().prf?.results?.first
   const flags = new Uint8Array(assertion.response.authenticatorData)[32]
-  if (!secret || !(flags & 4) || b64(assertion.rawId) !== device.id)
-    throw Error('Verified passkey PRF unavailable. Use your vault password.')
+  if (!(flags & 4) || b64(assertion.rawId) !== device.id)
+    throw Error('The selected passkey did not verify your identity.')
+  if (!secret || secret.byteLength !== 32)
+    throw Error(
+      'This browser or passkey provider did not return a PRF key. Try another provider or use your vault password.',
+    )
   return aes(secret)
 }
-export async function rememberDevice(password, header) {
-  const raw = await passwordKey(password, header)
+export async function createPasskey(header, signal) {
   const credential = await navigator.credentials.create({
+    signal,
     publicKey: {
       challenge: random(32),
       rp: { name: 'Cue' },
@@ -109,23 +112,53 @@ export async function rememberDevice(password, header) {
       },
       pubKeyCredParams: [-7, -257].map((alg) => ({ type: 'public-key', alg })),
       authenticatorSelection: {
-        authenticatorAttachment: 'platform',
         userVerification: 'required',
         residentKey: 'preferred',
       },
       extensions: { prf: {} },
     },
   })
-  const device = { id: b64(credential.rawId), salt: b64(random(32)) }
-  device.wrap = await seal(await deviceKey(device), header.id + ':device', raw)
-  return device
+  if (credential.getClientExtensionResults().prf?.enabled === false)
+    throw Error(
+      'This passkey does not support PRF. Choose another passkey provider or use your vault password.',
+    )
+  return { id: b64(credential.rawId), salt: b64(random(32)) }
 }
-export async function deviceUnlock({ device, header }) {
+async function unwrapDevice({ device, header }, wrappingKey) {
   return aes(
-    decode(
-      await open(await deviceKey(device), header.id + ':device', device.wrap),
-    ),
+    decode(await open(wrappingKey, header.id + ':device', device.wrap)),
   )
+}
+export async function deviceUnlock(record, signal) {
+  return unwrapDevice(record, await deviceKey(record.device, signal))
+}
+
+// Both WebAuthn calls must start directly from a user gesture on Safari.
+// Only the wrapped key and public credential parameters leave this closure.
+export async function prepareEnrollment(password, header) {
+  const raw = await passwordKey(password, header)
+  return async (credential, signal, stage) => {
+    const wrappingKey = await deviceKey(credential, signal)
+    stage('Wrapping the vault key')
+    const device = {
+      ...credential,
+      wrap: await seal(wrappingKey, header.id + ':device', raw),
+    }
+    return {
+      device,
+      async verifySaved() {
+        const saved = await load()
+        if (
+          saved?.header.id !== header.id ||
+          saved.device?.id !== device.id ||
+          saved.device.salt !== device.salt
+        )
+          throw Error('The saved passkey was not found in this browser.')
+        const key = await unwrapDevice(saved, wrappingKey)
+        await open(key, header.id, saved.packet)
+      },
+    }
+  }
 }
 export const empty = () => ({
   contacts: [],

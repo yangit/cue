@@ -35,6 +35,7 @@
 - **Paste formatted numbers** with a `+` country code. Cue displays `+7 (909) 232-23-23` and copies `+79092322323`. A pink number starts with `8` without a country code. Cue leaves it unchanged for you to review.
 - **Birthdays** puts the next month first. The number beside a name is the age the person will turn. Enter `YYYY-MM-DD` or just `MM-DD` if you don’t know the year.
 - **Trash** lets you restore deleted contacts. When sync is enabled, deletions and restores travel to your other devices too.
+- In **Trash**, choose **Delete permanently** for one contact or **Empty Trash** for all contacts, including those hidden by search. Confirm to remove them and any unshared photos. Cue keeps encrypted deletion markers in Dropbox so offline edits cannot bring contacts back. Existing backups and Dropbox version history are independent.
 
 ## Install
 
@@ -127,7 +128,9 @@ Keep independent backups even if you sync. Clearing website data, storage evicti
 
 ## Device unlock and sign-out
 
-Select **Remember this device** when unlocking with your password or in **Settings → Security**. Cue stores a locally wrapped vault key, not your password. After a reload or 15 minutes of inactivity, tap **Unlock with biometrics**. Your device may offer its PIN or passcode. If your browser or authenticator lacks WebAuthn PRF support, use your vault password.
+Select **Remember this device** when unlocking with your password or in **Settings → Security**. Choose **Create passkey**, then **Verify passkey** and approve both prompts. Creating a passkey alone does not enable unlock. Cue reads back the wrapped vault key and checks that it decrypts the vault before confirming setup. Check **Settings → Security → Biometric unlock** for the result.
+
+Cue requests verification when you reopen or refresh the app. If the browser blocks the prompt or the vault locked after 15 minutes of inactivity, tap **Unlock with biometrics**. Your device may offer a PIN or passcode. If the browser or passkey provider lacks WebAuthn PRF support, choose another provider or use your vault password. Enable this separately in each browser profile. Cue does not store your password.
 
 **Lock vault** keeps device unlock enabled. **Log out and forget device** removes the local unlock key. **Force logout other devices** requires your vault password and Dropbox. It creates an encrypted checkpoint; other Cue 2 devices forget their unlock key and require the password when they next check Dropbox. Use **Stay connected** for automatic checks. Offline, disconnected or older clients and independent backups cannot be locked remotely. This does not revoke Dropbox access or change your vault password.
 

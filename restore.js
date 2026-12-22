@@ -1,4 +1,4 @@
-import { validID } from './vault.js'
+import { validID, uid } from './vault.js'
 import { fields, lists, same, normalizeVault } from './contacts.js'
 import { edited } from './dropbox.js'
 
@@ -74,6 +74,7 @@ export function restoreContacts(s, backup, replace) {
         throw Error('Photo identity mismatch.')
       s.photos[c.photo] = backup.photos[c.photo]
     }
-    edited(s, c)
+    // Explicit recovery from a backup must not undo the old ID's deletion.
+    edited(s, s.purged?.[c.id] ? { ...c, id: uid() } : c)
   }
 }
