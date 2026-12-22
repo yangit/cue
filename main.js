@@ -1,5 +1,6 @@
 import { updatePanel, watchServer, reloadApp } from './updates.js'
 import { phoneDetails } from './phones.js'
+import { groupKey, groupNames, groupPicker } from './groups.js'
 import {
   uid,
   create,
@@ -270,7 +271,6 @@ function preview() {
     org: i % 2 ? 'North Studio' : 'Studio Bloom',
     title: i % 2 ? 'Architect' : 'Designer',
     groups: ['Friends', 'Work', 'Family'][i % 3],
-    favorite: i % 4 === 0,
     phones: [
       { label: 'mobile', id: uid(), value: `+1 (415) 555-01${String(i + 10)}` },
     ],
@@ -299,17 +299,15 @@ function shell() {
   }
   render()
 }
-const allGroups = () =>
-  [...new Set(state.contacts.flatMap((c) => split(c.groups)))].sort()
 function matches(c, f, isGroup) {
-  if (!isGroup && f === 'Trash') return c.deleted
+  if (isGroup)
+    return (
+      !c.deleted &&
+      split(c.groups).some((name) => groupKey(name) === groupKey(f))
+    )
+  if (f === 'Trash') return c.deleted
   if (c.deleted && f !== 'Conflicts') return false
-  if (isGroup) return split(c.groups).includes(f)
-  return (
-    f === 'All Contacts' ||
-    (f === 'Favourites' && c.favorite) ||
-    (f === 'Conflicts' && state.conflicts[c.id])
-  )
+  return f === 'All Contacts' || (f === 'Conflicts' && state.conflicts[c.id])
 }
 function side(dates = birthdays(state.contacts)) {
   const upcoming = [...dates.values()].filter((b) => b.upcoming).length
@@ -317,11 +315,11 @@ function side(dates = birthdays(state.contacts)) {
     `<button data-a="${isGroup ? 'group' : 'filter'}" data-value="${esc(f)}" class="${filter === f && group === isGroup ? 'active' : ''}">${icon(i)}<span>${esc(f)}</span><small>${state.contacts.filter((c) => matches(c, f, isGroup)).length}</small></button>`
   $('aside').innerHTML =
     `<header><img src="icon.svg" alt="">Contacts${tool('menu', 'Close sidebar', 'x', 'mobile')}</header>
- <nav>${row('All Contacts', 'users-round')}${row('Favourites', 'star')}
+ <nav>${row('All Contacts', 'users-round')}
  <button data-a="filter" data-value="Birthdays" class="${!group && filter === 'Birthdays' ? 'active' : ''}">${icon('cake')}<span>Birthdays</span><small class="${upcoming ? 'badge' : ''}" title="Within one month">${upcoming}</small></button>
  ${row('Trash', 'trash-2')}${count(state.conflicts) ? row('Conflicts', 'circle-alert') : ''}
  <h4>Groups</h4>${
-   allGroups()
+   groupNames(state.contacts)
      .map((f) => row(f, 'folder-open', true))
      .join('') || '<p>Add a group when editing a contact.</p>'
  }</nav>
@@ -386,7 +384,7 @@ function render() {
         }
         return (
           head +
-          `<button data-a="select" data-value="${c.id}" class="${selected === c.id ? 'chosen' : ''}">${avatar(c)}${name}${state.conflicts[c.id] ? icon('circle-alert') : c.favorite ? icon('star') : ''}</button>`
+          `<button data-a="select" data-value="${c.id}" class="${selected === c.id ? 'chosen' : ''}">${avatar(c)}${name}${state.conflicts[c.id] ? icon('circle-alert') : ''}</button>`
         )
       })
       .join('') ||
@@ -429,7 +427,7 @@ function detail() {
     return `<div class="info"><div><small>${esc(label)}</small>${content}</div>${tool('copy', 'Copy', 'copy', '', value)}</div>`
   }
   $('article').innerHTML =
-    `<div class="bar">${back}<div></div>${tool('favorite', c.favorite ? 'Remove favourite' : 'Add favourite', 'star', c.favorite ? 'gold' : '')}${c.deleted ? btn('trash', 'Restore', 'rotate-ccw', 'text') : btn('edit', 'Edit', '', 'text')}</div>
+    `<div class="bar">${back}<div></div>${c.deleted ? btn('trash', 'Restore', 'rotate-ccw', 'text') : btn('edit', 'Edit', '', 'text')}</div>
  <div class="profile">${avatar(c, true)}<h1>${esc(c.name)}</h1><p>${esc([c.title, c.org].filter(Boolean).join(' · '))}</p>
  ${state.conflicts[c.id] ? btn('resolve', 'Review sync conflict', 'circle-alert', 'primary') : ''}
  <div class="quick">${link(phone && 'sms:' + tel(phone), 'message-circle', 'Message')}${link(phone && 'tel:' + tel(phone), 'phone', 'Call')}${link(email && 'mailto:' + encodeURIComponent(email), 'mail', 'Email')}${c.telegram ? telegramLink(icon('send') + 'Telegram') : ''}${btn('share', 'Share', 'share')}</div>
@@ -485,13 +483,22 @@ function edit(c) {
    )
    .join('')}
  ${input('Birthday', 'birthday', c.birthday, 'text', 'placeholder="YYYY-MM-DD or MM-DD"')}
- <div class="pair">${input('Groups', 'groups', c.groups, 'text', 'placeholder="Friends, Work"')}${input('Tags', 'tags', c.tags, 'text', 'placeholder="Comma separated"')}</div>
+ <div class="groupPicker">
+   <label for="groupName">Groups</label>
+   <div class="groupBox">
+     <div class="groupChips"></div>
+     <input id="groupName" role="combobox" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="groupOptions" placeholder="Add group…" enterkeyhint="done">
+   </div>
+   <div id="groupOptions" role="listbox" aria-label="Group suggestions" hidden></div>
+ </div>
+ ${input('Tags', 'tags', c.tags, 'text', 'placeholder="Comma separated"')}
  <label>Notes<textarea name="notes">${esc(c.notes)}</textarea></label>
  ${input('Photo', 'image', '', 'file', 'accept="image/jpeg,image/png"')}${c.photo ? '<label class="check"><input type="checkbox" name="clear">Remove photo</label>' : ''}
  ${actions('Save')}`,
     async (data) => {
       const next = { ...c }
       for (const f in fields) if (data.has(f)) next[f] = data.get(f).trim()
+      next.groups = readGroups()
       next.telegram = telegramUsername(next.telegram)
       if (!next.telegram && !Object.hasOwn(c, 'telegram')) delete next.telegram
       if (!next.name) throw Error('Enter a name.')
@@ -542,6 +549,11 @@ function edit(c) {
       showDetail()
       syncAfterSave()
     },
+  )
+  const readGroups = groupPicker(
+    modal.querySelector('.groupPicker'),
+    groupNames(state.contacts),
+    c.groups,
   )
   let lastEdit = 0
   const phones = modal.querySelector('#phones')
@@ -808,8 +820,8 @@ function showSyncBar(phase = '') {
   syncBar.disabled = phase !== 'error'
   syncBar.title =
     {
-      pending: 'Saving changes to Dropbox',
-      success: 'Changes synced',
+      pending: 'Syncing contacts with Dropbox',
+      success: 'Contacts synced',
       error: 'Sync needs attention. Open Settings',
     }[phase] || ''
   syncBar.setAttribute('aria-label', syncBar.title)
@@ -829,7 +841,7 @@ async function sync(manual = false) {
   if (syncing || !state?.account) return
   clearTimeout(syncTimer)
   syncing = true
-  if (count(state.pending) || syncBar.dataset.phase === 'error')
+  if (!state.last || count(state.pending) || syncBar.dataset.phase === 'error')
     showSyncBar('pending')
   progress = { phase: 'Connecting' }
   problem = ''
@@ -1052,8 +1064,6 @@ async function action(a, v, b) {
       b.insertAdjacentHTML('beforebegin', itemRow(v))
       b.previousElementSibling.children[1].focus()
       return
-    case 'favorite':
-      return update({ ...c, favorite: !c.favorite })
     case 'trash':
       $('.workspace').classList.remove('show')
       return update({ ...c, deleted: !c.deleted })

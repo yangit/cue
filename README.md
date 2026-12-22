@@ -28,7 +28,8 @@
 | :---: | :---: | :---: |
 | <img src="screenshots/search.png" width="245" alt="Search results showing names and companies"> | <img src="screenshots/contact.png" width="245" alt="Contact details with call, message, email and share controls"> | <img src="screenshots/birthdays.png" width="245" alt="Upcoming birthdays with the age each person will turn"> |
 
-- **Search** by name, company, phone number, email, Telegram username or notes. Use favourites, groups and tags to organise your list.
+- **Search** by name, company, phone number, email, Telegram username or notes.
+- **Groups** let you organise contacts with labels. In the editor, tap **Add group…** to pick an existing group or type a new name and tap **Create**. Enter, comma or saving the contact also adds the name. Tap **×** to remove a label from that contact.
 - **Call or message** using the most recently edited number, or tap a specific number. Add a Telegram username with or without `@`. **Share** sends one contact as a vCard.
 - **Paste formatted numbers** with a `+` country code. Cue displays `+7 (909) 232-23-23` and copies `+79092322323`. A pink number starts with `8` without a country code. Cue leaves it unchanged for you to review.
 - **Birthdays** puts the next month first. The number beside a name is the age the person will turn. Enter `YYYY-MM-DD` or just `MM-DD` if you don’t know the year.
@@ -99,9 +100,9 @@ On the welcome screen choose **Connect Dropbox**, sign in to the same Dropbox ac
 
 ### Reading the sync bar
 
-| After a save | Meaning |
+| During initial sync or after a save | Meaning |
 | --- | --- |
-| 🟡 Yellow | Changes are saved locally and waiting for Dropbox or uploading. |
+| 🟡 Yellow | Cue is connecting, downloading contacts and photos, or sending saved changes to Dropbox. |
 | 🟢 Green glow | Sync succeeded. The bar fades away. |
 | 🔴 Red | Select the bar to open Settings and check errors or conflicts. |
 

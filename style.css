@@ -611,11 +611,9 @@ header,
   text-overflow: ellipsis;
   font-weight: 400;
 }
-#list .icon,
-.gold .icon {
+#list .icon {
   width: 16px;
-  fill: #ffb623;
-  color: #ffb623;
+  color: #b76b00;
 }
 .avatar {
   width: 39px;
@@ -840,6 +838,74 @@ textarea {
   flex: 1;
   min-width: 0;
 }
+.groupPicker {
+  position: relative;
+}
+.groupPicker label {
+  margin-bottom: 5px;
+}
+.groupBox {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border: 1px solid #dadfe6;
+  border-radius: 9px;
+  background: #fafbfc;
+  padding: 6px;
+}
+.groupBox:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 2px #0675eb20;
+}
+.groupChips {
+  display: contents;
+}
+.groupChips button {
+  padding: 5px 9px;
+  color: #0759ad;
+  background: #ddecff;
+  font-size: 14px;
+  border-radius: 7px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.groupChips button::after {
+  content: '×';
+  font-size: 18px;
+  line-height: 1;
+}
+#groupName {
+  flex: 1 1 115px;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 16px;
+  padding: 4px;
+}
+#groupOptions {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  max-height: min(185px, 30dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 8px 22px #1228491c;
+}
+#groupOptions [role='option'] {
+  padding: 11px 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+#groupOptions [aria-selected],
+#groupOptions [role='option']:hover {
+  background: #edf5ff;
+}
+.createGroup {
+  color: #0566cd;
+  font-weight: 550;
+}
 fieldset {
   margin: 16px 0;
   border: 0;
@@ -933,6 +999,9 @@ mark.phoneReview {
   }
   .menu aside {
     display: flex;
+  }
+  aside nav {
+    flex: 0 1 auto;
   }
   aside header .mobile {
     margin-left: auto;
