@@ -2,6 +2,7 @@
   box-sizing: border-box;
 }
 :root {
+  touch-action: manipulation;
   font:
     15px/1.45 -apple-system,
     BlinkMacSystemFont,
@@ -208,6 +209,35 @@ button:disabled {
 .stack {
   display: grid;
   gap: 11px;
+}
+.connecting {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+}
+#root > .connecting {
+  min-height: 100dvh;
+  color: var(--muted);
+}
+.connecting::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: connecting 800ms linear infinite;
+}
+@keyframes connecting {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .connecting::before {
+    animation: none;
+  }
 }
 .welcome {
   min-height: 100vh;
@@ -855,6 +885,12 @@ textarea {
 .paste {
   font: 14px/1.45 monospace;
   height: 235px;
+}
+@media (any-pointer: coarse) {
+  .search input,
+  textarea.paste {
+    font-size: 16px;
+  }
 }
 .pair > * {
   flex: 1;

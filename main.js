@@ -93,7 +93,7 @@ let disk,
   syncTimer,
   problem = '',
   lastActivity = Date.now()
-let onsubmit, review
+let onsubmit, review, enrollmentAbort
 const controller = new AbortController()
 const current = () => state.contacts.find((c) => c.id === selected)
 function notify(text) {
@@ -104,6 +104,9 @@ function notify(text) {
   toastTimer = setTimeout(() => (t.hidden = true), 4500)
 }
 function close() {
+  // The native close event may fire after the next dialog has already opened.
+  enrollmentAbort?.abort()
+  enrollmentAbort = null
   modal.close()
   modal.replaceChildren()
   onsubmit = review = null
@@ -209,9 +212,11 @@ function enrollmentDialog(wrap) {
     )
   }
   show()
-  modal.addEventListener('close', () => abort.abort(), { once: true })
+  enrollmentAbort = abort
 }
-const rememberOption = `<label class="check"><input type="checkbox" name="device">Remember this device</label><small>Requires a verified passkey (biometrics or device PIN) on every unlock.</small>`
+const rememberOption = canRemember
+  ? `<label class="check"><input type="checkbox" name="device">Remember me on this device</label><small>Set up a passkey for future unlocks with biometrics or a device PIN.</small>`
+  : ''
 const forceOption = `<label class="check"><input type="checkbox" name="force">Force logout other devices</label><small>Requires Dropbox. Other Cue 2 devices lock when they next connect.</small>`
 const tabs = new BroadcastChannel('cue:' + new URL(callback).pathname)
 tabs.onmessage = ({ data }) => {
@@ -315,7 +320,7 @@ function welcome() {
  <form id="unlock">
  ${disk.device ? btn('device', 'Unlock with biometrics', '', 'secondary') : ''}
  ${input('Vault password', 'password', '', 'password', 'required autocomplete="current-password"' + (disk.device ? '' : ' autofocus'))}
- ${canRemember && !disk.device ? rememberOption : ''}
+ ${!disk.device ? rememberOption : ''}
  ${disk.linked !== false ? forceOption : ''}
  ${submit('Unlock vault')}</form>
  ${btn('remove', 'Remove local vault', '', 'text')}`
@@ -373,7 +378,7 @@ function welcome() {
   }
   sessionStorage.removeItem('manualLock')
 }
-async function install(header, k, s) {
+async function install(header, k, s, enrollment = null) {
   const next = {
     header,
     linked: !!s.account,
@@ -386,6 +391,7 @@ async function install(header, k, s) {
   state = s
   navigator.storage?.persist?.().catch(() => {})
   start()
+  if (enrollment) enrollmentDialog(enrollment)
 }
 function save(change, metadata = {}) {
   const signal = controller.signal
@@ -600,7 +606,8 @@ function render() {
             : c.name[0].toUpperCase(),
           head = first === letter ? '' : `<h5>${esc(first)}</h5>`
         letter = first
-        const name = `<span>${esc(c.name)}${q && c.org ? `<small>${esc(c.org)}</small>` : ''}</span>`
+        const subtitle = profession(c)
+        const name = `<span>${esc(c.name)}${subtitle ? `<small>${esc(subtitle)}</small>` : ''}</span>`
         if (birthday) {
           const age =
             birthday.age === null
@@ -625,6 +632,9 @@ function phoneText({ display, review }) {
   return review
     ? `<mark class="phoneReview" title="${phoneHint}">${esc(display)}</mark>`
     : esc(display)
+}
+function profession(c) {
+  return [c.title?.trim(), c.org?.trim()].filter(Boolean).join(' · ')
 }
 function detail() {
   const c = current()
@@ -662,7 +672,7 @@ function detail() {
   }
   $('article').innerHTML =
     `<div class="bar">${back}<div></div>${c.deleted ? btn('trash', 'Restore', 'rotate-ccw', 'text') : btn('edit', 'Edit', '', 'text')}</div>
- <div class="profile">${avatar(c, true)}<h1>${esc(c.name)}</h1><p>${esc([c.title, c.org].filter(Boolean).join(' · '))}</p>
+ <div class="profile">${avatar(c, true)}<h1>${esc(c.name)}</h1><p>${esc(profession(c))}</p>
  ${state.conflicts[c.id] ? btn('resolve', 'Review sync conflict', 'circle-alert', 'primary') : ''}
  <div class="quick">${link(phone && 'sms:' + tel(phone), 'message-circle', 'Message')}${link(phone && 'tel:' + tel(phone), 'phone', 'Call')}${link(email && 'mailto:' + encodeURIComponent(email), 'mail', 'Email')}${c.telegram ? telegramLink(icon('send') + 'Telegram') : ''}${btn('share', 'Share', 'share')}</div>
  <div class="card">${Object.keys(lists)
@@ -705,19 +715,19 @@ function confirmPurge(contact) {
     },
   )
 }
-async function update(c) {
-  const previous = current()
+async function toggleTrash(previous) {
   await save((s) => {
     if (
       !same(
-        s.contacts.find((x) => x.id === c.id),
+        s.contacts.find((x) => x.id === previous.id),
         previous,
       )
     )
       throw Error('Contact changed. Try again.')
-    edited(s, c)
+    edited(s, { ...previous, deleted: !previous.deleted })
   })
   close()
+  $('.workspace').classList.remove('show')
   render()
   syncAfterSave()
 }
@@ -1036,12 +1046,23 @@ function settings() {
   )
   refreshStatus()
 }
+const connecting =
+  '<span class="connecting" role="status">Connecting to Dropbox…</span>'
 function connect() {
   dialog(
     'Connect Dropbox',
     `<p>Sign in with Dropbox to sync your encrypted contacts. ${disk ? 'Your vault will be linked only if it matches.' : 'Connect to an existing vault, or create one in an empty app folder.'}</p>
  <label class="check"><input type="checkbox" name="remember">Stay connected on this device</label><small>When selected, the refresh token is encrypted in your local vault.</small>${actions('Continue to Dropbox')}`,
-    (data) => authorize(data.has('remember')),
+    async (data) => {
+      const button = modal.querySelector('[type=submit]')
+      button.innerHTML = connecting
+      try {
+        await authorize(data.has('remember'))
+      } catch (e) {
+        button.textContent = 'Continue to Dropbox'
+        throw e
+      }
+    },
   )
 }
 async function finishConnect() {
@@ -1061,14 +1082,22 @@ async function finishConnect() {
     passwordDialog(
       header ? 'Unlock Dropbox vault' : 'Create Dropbox vault',
       !header,
-      async (password) => {
+      async (password, remember) => {
         const vault = header
           ? { header, key: await unlock(password, header) }
           : await create(password)
+        const enrollment = remember
+          ? await prepareEnrollment(password, vault.header)
+          : null
         if (!header) await box.put('/vault.json', vault.header)
         bind.generation = await checkpoint(box, vault.key, vault.header)
         access = result.access
-        await install(vault.header, vault.key, { ...empty(), ...bind })
+        await install(
+          vault.header,
+          vault.key,
+          { ...empty(), ...bind },
+          enrollment,
+        )
       },
     )
   } else {
@@ -1208,18 +1237,19 @@ function passwordDialog(title, fresh, handler) {
     `<p>${fresh ? 'Keep your password safe. There is no password recovery. Without it, you cannot open your vault or backups.' : 'Enter the password for this vault.'}</p>
  ${input('Vault password', 'password', '', 'password', `required autofocus autocomplete="${fresh ? 'new' : 'current'}-password" ${fresh ? 'minlength="10" placeholder="At least 10 characters"' : ''}`)}
  ${fresh ? input('Confirm password', 'confirm', '', 'password', 'required autocomplete="new-password"') : ''}
+ ${!disk ? rememberOption : ''}
  ${actions(fresh ? 'Create vault' : 'Unlock vault')}`,
     (data) => {
       if (fresh && data.get('password') !== data.get('confirm'))
         throw Error('Passwords do not match.')
-      return handler(data.get('password'))
+      return handler(data.get('password'), data.has('device'))
     },
   )
 }
 function restoreDialog() {
   dialog(
     'Restore backup',
-    `${input('Encrypted backup', 'file', '', 'file', 'accept=".json,.vault,application/json" required')}${input('Backup password', 'password', '', 'password', 'required')}${actions('Preview backup')}`,
+    `${input('Encrypted backup', 'file', '', 'file', 'accept=".json,.vault,application/json" required')}${input('Backup password', 'password', '', 'password', 'required')}${!disk ? rememberOption : ''}${actions('Preview backup')}`,
     async (data) => {
       const { header, packet } = JSON.parse(await data.get('file').text())
       const k = await unlock(data.get('password'), header)
@@ -1229,16 +1259,20 @@ function restoreDialog() {
       const active = restored.contacts.filter((c) => !c.deleted).length
       const snapshot = state?.contacts
       const summary = `<p>${active} contacts · ${restored.contacts.length - active} in Trash · ${count(restored.conflicts)} conflicts</p>`
-      if (!disk)
+      if (!disk) {
+        const enrollment = data.has('device')
+          ? await prepareEnrollment(data.get('password'), header)
+          : null
         return dialog(
           'Restore backup',
           summary + actions('Restore'),
           async () => {
             const s = { ...empty(), ...restored, contactsUpdatedAt: Date.now() }
             for (const c of s.contacts) s.pending[c.id] = true
-            await install(header, k, s)
+            await install(header, k, s, enrollment)
           },
         )
+      }
       const ids = new Set(snapshot.map((c) => c.id))
       const added = restored.contacts.filter((c) => !ids.has(c.id)).length
       dialog(
@@ -1364,10 +1398,17 @@ async function action(a, v, b) {
     case 'close':
       return close()
     case 'create':
-      return passwordDialog('Create local vault', true, async (password) => {
-        const { header, key } = await create(password)
-        await install(header, key, empty())
-      })
+      return passwordDialog(
+        'Create local vault',
+        true,
+        async (password, remember) => {
+          const { header, key } = await create(password)
+          const enrollment = remember
+            ? await prepareEnrollment(password, header)
+            : null
+          await install(header, key, empty(), enrollment)
+        },
+      )
     case 'restore':
       return restoreDialog()
     case 'demo':
@@ -1441,8 +1482,13 @@ async function action(a, v, b) {
       b.previousElementSibling.children[1].focus()
       return
     case 'trash':
-      $('.workspace').classList.remove('show')
-      return update({ ...c, deleted: !c.deleted })
+      if (c.deleted) return toggleTrash(c)
+      return dialog(
+        'Move to Trash?',
+        `<p>Move <strong>${esc(c.name)}</strong> to Trash? You can restore this contact later.</p>
+        <footer>${btn('close', 'Cancel')}<button type="submit" class="destructive">Move to Trash</button></footer>`,
+        () => toggleTrash(c),
+      )
     case 'empty-trash':
       return confirmPurge()
     case 'purge':
@@ -1572,13 +1618,20 @@ document.addEventListener('keydown', (e) => {
 async function init() {
   const query = new URLSearchParams(location.search)
   const returning = query.has('code') || query.has('error')
-  if (returning) history.replaceState(null, '', callback)
-  disk = await load()
-  welcome()
   if (returning) {
+    history.replaceState(null, '', callback)
+    root.innerHTML = connecting
+  }
+  disk = await load()
+  if (!returning) return welcome()
+  try {
     authResult = await exchange(query)
-    if (!disk) await finishConnect()
-    else if (state) await finishConnect()
+    if (disk) return welcome()
+    await finishConnect()
+    welcome()
+  } catch (e) {
+    welcome()
+    throw e
   }
 }
 init().catch(fail)

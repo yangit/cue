@@ -28,13 +28,13 @@
 | :---: | :---: | :---: |
 | <img src="screenshots/search.png" width="245" alt="Search results showing names and companies"> | <img src="screenshots/contact.png" width="245" alt="Contact details with call, message, email and share controls"> | <img src="screenshots/birthdays.png" width="245" alt="Upcoming birthdays with the age each person will turn"> |
 
-- **Search** by name, company, phone number, email, Telegram username or notes.
+- **Search** by name, job title, company, phone number, email, Telegram username or notes. The list shows job title and company below each name when available.
 - **Groups** let you organise contacts with labels. In the editor, tap **Add group…** to pick an existing group or type a new name and tap **Create**. Enter, comma or saving the contact also adds the name. Tap **×** to remove a label from that contact.
 - Creating a contact inside a group selects that group automatically. Group names are lowercase: `Work` and `WORK` both become `work`.
 - **Call or message** using the most recently edited number, or tap a specific number. Add a Telegram username with or without `@`. **Share** sends one contact as a vCard.
 - **Paste formatted numbers** with a `+` country code. Cue displays `+7 (909) 232-23-23` and copies `+79092322323`. A pink number starts with `8` without a country code. Cue leaves it unchanged for you to review.
 - **Birthdays** puts the next month first. The number beside a name is the age the person will turn. Enter `YYYY-MM-DD` or just `MM-DD` if you don’t know the year.
-- **Trash** lets you restore deleted contacts. When sync is enabled, deletions and restores travel to your other devices too.
+- **Move to Trash** asks for confirmation. Open **Trash** to restore a contact. When sync is enabled, deletions and restores travel to your other devices too.
 - In **Trash**, choose **Delete permanently** for one contact or **Empty Trash** for all contacts, including those hidden by search. Confirm to remove them and any unshared photos. Cue keeps encrypted deletion markers in Dropbox so offline edits cannot bring contacts back. Existing backups and Dropbox version history are independent.
 
 ## Install
@@ -128,9 +128,11 @@ Keep independent backups even if you sync. Clearing website data, storage evicti
 
 ## Device unlock and sign-out
 
-Select **Remember this device** when unlocking with your password or in **Settings → Security**. Choose **Create passkey**, then **Verify passkey** and approve both prompts. Creating a passkey alone does not enable unlock. Cue reads back the wrapped vault key and checks that it decrypts the vault before confirming setup. Check **Settings → Security → Biometric unlock** for the result.
+Select **Remember me on this device** at the first vault password prompt or on a later unlock. You can also choose **Settings → Security → Remember this device**. Choose **Create passkey**, then **Verify passkey** and approve both prompts. Creating a passkey alone does not enable unlock. Cue reads back the wrapped vault key and checks that it decrypts the vault before confirming setup. Check **Settings → Security → Biometric unlock** for the result.
 
 Cue requests verification when you reopen or refresh the app. If the browser blocks the prompt or the vault locked after 15 minutes of inactivity, tap **Unlock with biometrics**. Your device may offer a PIN or passcode. If the browser or passkey provider lacks WebAuthn PRF support, choose another provider or use your vault password. Enable this separately in each browser profile. Cue does not store your password.
+
+**Brave on macOS:** If you see “This passkey does not support PRF” after using Touch ID, retry **Create passkey** and choose a different provider in the passkey picker. A provider can support Touch ID without supporting the PRF feature Cue needs. Finish with **Verify passkey**.
 
 **Lock vault** keeps device unlock enabled. **Log out and forget device** removes the local unlock key. **Force logout other devices** requires your vault password and Dropbox. It creates an encrypted checkpoint; other Cue 2 devices forget their unlock key and require the password when they next check Dropbox. Use **Stay connected** for automatic checks. Offline, disconnected or older clients and independent backups cannot be locked remotely. This does not revoke Dropbox access or change your vault password.
 
