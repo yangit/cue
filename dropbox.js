@@ -1,5 +1,5 @@
 import { uid, bytes, b64, validID, seal, open } from './vault.js'
-import { merge, same } from './contacts.js'
+import { merge, same, normalizeContact } from './contacts.js'
 
 // Public OAuth client ID for Cue. Self-hosters should use their own App Folder key.
 const appKey = 'txoo8gwrzk7oart'
@@ -28,9 +28,10 @@ export async function authorize(remember) {
       }),
   )
 }
-async function token(params) {
+async function token(params, signal) {
   const res = await fetch('https://api.dropboxapi.com/oauth2/token', {
     method: 'POST',
+    signal,
     body: new URLSearchParams(params),
   })
   if (!res.ok) throw Error('Dropbox authorization expired. Connect again.')
@@ -54,14 +55,17 @@ export async function exchange(query) {
     auth: { client, refresh: remember ? data.refresh_token : undefined },
   }
 }
-export async function refresh(auth) {
+export async function refresh(auth, signal) {
   if (!auth?.refresh) throw Error('Connect Dropbox to sync.')
   return (
-    await token({
-      grant_type: 'refresh_token',
-      client_id: auth.client,
-      refresh_token: auth.refresh,
-    })
+    await token(
+      {
+        grant_type: 'refresh_token',
+        client_id: auth.client,
+        refresh_token: auth.refresh,
+      },
+      signal,
+    )
   ).access_token
 }
 export function api(access, signal) {
@@ -142,7 +146,25 @@ export function api(access, signal) {
     },
   }
 }
+// A random checkpoint avoids depending on device clocks. Dropbox revision
+// checks prevent simultaneous sign-outs from overwriting one another.
+export async function checkpoint(box, key, header, rotate = false) {
+  const path = '/session.json'
+  const scope = header.id + ':session'
+  let record
+  try {
+    record = await box.get(path)
+  } catch (e) {
+    if (!e.code?.includes('path/not_found')) throw e
+  }
+  if (!rotate) return record ? open(key, scope, record.data) : null
+  if (!same(await box.header(), header)) throw Error('Dropbox vault mismatch.')
+  const next = uid()
+  await box.put(path, await seal(key, scope, next), record?.rev)
+  return next
+}
 export function edited(s, c) {
+  normalizeContact(c)
   const index = s.contacts.findIndex((x) => x.id === c.id)
   if (index < 0 || !same(s.contacts[index], c)) s.contactsUpdatedAt = Date.now()
   if (index < 0) s.contacts.push(c)
@@ -168,6 +190,7 @@ export async function synchronize(
     const { rev, data } = await box.get(path(id))
     const r = await open(key, header.id + ':' + id, data)
     if (r.id !== id) throw Error('Contact identity mismatch.')
+    normalizeContact(r)
     let image
     if (r.photo && !read().photos[r.photo]) {
       if (!validID(r.photo)) throw Error('Invalid photo ID.')

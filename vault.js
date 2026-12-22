@@ -67,13 +67,65 @@ export async function create(password) {
   h.wrap = await seal(await derive(password, h), h.id, b64(raw))
   return { header: h, key: await aes(raw) }
 }
-export async function unlock(password, h) {
+async function passwordKey(password, h) {
   const k = await derive(password, h)
   try {
-    return await aes(decode(await open(k, h.id, h.wrap)))
+    return await open(k, h.id, h.wrap)
   } catch {
     throw Error('Incorrect password or damaged vault.')
   }
+}
+export async function unlock(password, h) {
+  return aes(decode(await passwordKey(password, h)))
+}
+
+async function deviceKey(device) {
+  const assertion = await navigator.credentials.get({
+    publicKey: {
+      challenge: random(32),
+      allowCredentials: [
+        { type: 'public-key', id: decode(device.id), transports: ['internal'] },
+      ],
+      userVerification: 'required',
+      extensions: { prf: { eval: { first: decode(device.salt) } } },
+    },
+  })
+  const secret = assertion.getClientExtensionResults().prf?.results?.first
+  const flags = new Uint8Array(assertion.response.authenticatorData)[32]
+  if (!secret || !(flags & 4) || b64(assertion.rawId) !== device.id)
+    throw Error('Verified passkey PRF unavailable. Use your vault password.')
+  return aes(secret)
+}
+export async function rememberDevice(password, header) {
+  const raw = await passwordKey(password, header)
+  const credential = await navigator.credentials.create({
+    publicKey: {
+      challenge: random(32),
+      rp: { name: 'Cue' },
+      user: {
+        id: random(32),
+        name: 'Cue ' + header.id.slice(0, 8),
+        displayName: 'Cue vault',
+      },
+      pubKeyCredParams: [-7, -257].map((alg) => ({ type: 'public-key', alg })),
+      authenticatorSelection: {
+        authenticatorAttachment: 'platform',
+        userVerification: 'required',
+        residentKey: 'preferred',
+      },
+      extensions: { prf: {} },
+    },
+  })
+  const device = { id: b64(credential.rawId), salt: b64(random(32)) }
+  device.wrap = await seal(await deviceKey(device), header.id + ':device', raw)
+  return device
+}
+export async function deviceUnlock({ device, header }) {
+  return aes(
+    decode(
+      await open(await deviceKey(device), header.id + ':device', device.wrap),
+    ),
+  )
 }
 export const empty = () => ({
   contacts: [],

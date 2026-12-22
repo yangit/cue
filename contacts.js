@@ -46,7 +46,6 @@ export const fields = {
   telegram: 'Telegram',
   birthday: 'Birthday',
   groups: 'Groups',
-  tags: 'Tags',
   notes: 'Notes',
 }
 export function telegramUsername(value) {
@@ -61,6 +60,23 @@ export const split = (s) =>
     .split(',')
     .map((x) => x.trim())
     .filter(Boolean)
+export const groupKey = (name) => name.trim().normalize().toLowerCase()
+export function normalizeContact(c) {
+  const groups = [...new Set(split(c.groups).map(groupKey))].join(', ')
+  const changed = groups !== c.groups || Object.hasOwn(c, 'tags')
+  c.groups = groups
+  delete c.tags
+  return changed
+}
+// Apply the same migration to sync snapshots to avoid casing-only conflicts.
+export function normalizeVault(s) {
+  let changed = false
+  for (const c of s.contacts) changed = normalizeContact(c) || changed
+  for (const table of [s.base, s.conflicts])
+    for (const { value } of Object.values(table))
+      changed = normalizeContact(value) || changed
+  return changed
+}
 export const blank = () => ({
   id: uid(),
   ...Object.fromEntries(Object.keys(fields).map((f) => [f, ''])),
@@ -166,7 +182,6 @@ export function vcard(c, photos = {}) {
     birthday: 'BDAY',
     notes: 'NOTE',
     groups: 'CATEGORIES',
-    tags: 'X-TAGS',
   }))
     if (c[f])
       rows.push(
@@ -265,7 +280,6 @@ function parseCard(text, warnings) {
         ['ORG', 'org'],
         ['TITLE', 'title'],
         ['CATEGORIES', 'groups'],
-        ['X-TAGS', 'tags'],
         ['NOTE', 'notes'],
       ]).get(k)
       if (key) c[key] = k === 'ORG' ? components(raw).join(' ') : value
@@ -327,6 +341,7 @@ export function parse(text) {
   const add = (fn) => {
     try {
       const contact = fn()
+      normalizeContact(contact)
       for (const phone of contact.phones)
         phone.value = phoneDetails(phone.value).stored
       records.push({ contact })

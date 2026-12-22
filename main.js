@@ -1,10 +1,13 @@
 import { updatePanel, watchServer, reloadApp } from './updates.js'
 import { phoneDetails } from './phones.js'
-import { groupKey, groupNames, groupPicker } from './groups.js'
+import { groupNames, groupPicker } from './groups.js'
+import { validateBackup, restoreContacts } from './restore.js'
 import {
   uid,
   create,
   unlock,
+  deviceUnlock,
+  rememberDevice,
   empty,
   load,
   commit,
@@ -15,6 +18,8 @@ import {
 import {
   lists,
   fields,
+  groupKey,
+  normalizeVault,
   telegramUsername,
   updatedPhones,
   blank,
@@ -38,6 +43,7 @@ import {
   callback,
   refresh,
   synchronize,
+  checkpoint,
 } from './dropbox.js'
 
 const $ = (s) => document.querySelector(s)
@@ -71,6 +77,7 @@ let disk,
   state,
   access,
   authResult,
+  passwordVerified = false,
   demo = false,
   selected,
   filter = 'All Contacts',
@@ -131,6 +138,104 @@ modal.addEventListener('submit', async (e) => {
     if (b) b.disabled = false
   }
 })
+const canRemember = !!window.PublicKeyCredential && !!navigator.credentials
+const rememberOption = `<label class="check"><input type="checkbox" name="device">Remember this device</label><small>Requires a verified passkey (biometrics or device PIN) on every unlock.</small>`
+const forceOption = `<label class="check"><input type="checkbox" name="force">Force logout other devices</label><small>Requires Dropbox. Other Cue 2 devices lock when they next connect.</small>`
+const tabs = new BroadcastChannel('cue:' + new URL(callback).pathname)
+tabs.onmessage = ({ data }) => {
+  if (disk && data === disk.header.id) lock()
+}
+async function forgetAndLock(remote = false) {
+  if (remote) sessionStorage.setItem('signedOut', '1')
+  try {
+    await queue
+    const latest = await load()
+    if (latest?.device && latest.header.id === disk.header.id)
+      await commit(latest, { ...latest, revision: uid(), device: null })
+    tabs.postMessage(disk.header.id)
+  } finally {
+    lock()
+  }
+}
+async function login(password, remember, force) {
+  const original = disk
+  const k =
+    password == null
+      ? await deviceUnlock(original)
+      : await unlock(password, original.header)
+  const s = await open(k, original.header.id, original.packet)
+  let token,
+    generation = s.generation ?? null
+  if (force && (!s.account || !s.auth?.refresh || !navigator.onLine))
+    throw Error(
+      'Connect Dropbox and use Force logout in Settings while online.',
+    )
+  if (
+    s.account &&
+    s.auth?.refresh &&
+    navigator.onLine &&
+    (!authResult || force)
+  ) {
+    try {
+      const signal = force ? controller.signal : AbortSignal.timeout(8000)
+      token = await refresh(s.auth, signal)
+      generation = await checkpoint(
+        api(token, signal),
+        k,
+        original.header,
+        force,
+      )
+    } catch (e) {
+      if (
+        force ||
+        (password == null &&
+          !(e instanceof TypeError) &&
+          e.name !== 'TimeoutError')
+      )
+        throw e
+    }
+  }
+  const changed = generation !== (s.generation ?? null)
+  if (changed && password == null) return forgetAndLock(true)
+  let device = changed && !force ? null : original.device
+  if (remember) {
+    try {
+      device = await rememberDevice(password, original.header)
+    } catch {
+      notify(
+        'Device unlock unavailable or cancelled. Continue using your password.',
+      )
+    }
+  }
+  controller.signal.throwIfAborted()
+  const migrated = normalizeVault(s)
+  if (
+    migrated ||
+    changed ||
+    device !== original.device ||
+    original.linked == null
+  ) {
+    s.generation = generation
+    const next = {
+      ...original,
+      device,
+      linked: !!s.account,
+      revision: uid(),
+      packet: await seal(k, original.header.id, s),
+    }
+    await commit(original, next)
+    disk = next
+  } else if ((await load())?.revision !== original.revision) {
+    throw Error('Vault changed in another tab. Reload before unlocking.')
+  }
+  if (changed) tabs.postMessage(original.header.id)
+  passwordVerified = password != null
+  access = token
+  key = k
+  state = s
+  start()
+  if (force) notify('Other devices will lock on their next Dropbox check.')
+}
 function welcome() {
   const locked = !!disk
   root.innerHTML = `<div class="welcome"><div class="welcomeContent"><div class="intro">
@@ -138,33 +243,61 @@ function welcome() {
  <div class="setup"><h1>Private Contacts</h1>
  ${
    locked
-     ? `<p>${authResult ? 'Unlock to finish connecting Dropbox.' : 'Enter your password to unlock your contacts.'}</p>
- <form id="unlock">${input('Vault password', 'password', '', 'password', 'required autocomplete="current-password" autofocus')}${submit('Unlock vault')}</form>
+     ? `<p>${authResult ? 'Unlock to finish connecting Dropbox.' : disk.device ? 'Verify on this device or enter your vault password.' : 'Enter your password to unlock your contacts.'}</p>
+ <form id="unlock">
+ ${disk.device ? btn('device', 'Unlock with biometrics', '', 'secondary') : ''}
+ ${input('Vault password', 'password', '', 'password', 'required autocomplete="current-password"' + (disk.device ? '' : ' autofocus'))}
+ ${canRemember && !disk.device ? rememberOption : ''}
+ ${disk.linked !== false ? forceOption : ''}
+ ${submit('Unlock vault')}</form>
  ${btn('remove', 'Remove local vault', '', 'text')}`
      : `<p>Your personal address book.<br>Encrypted, offline, and yours alone.</p>
  <div class="stack">${btn('create', 'Create local vault', 'plus', 'primary')}${btn('connect', 'Connect Dropbox', 'dropbox', 'secondary')}${btn('restore', 'Restore backup', 'archive-restore', 'secondary')}</div>
  <div class="preview"><button data-a="demo">Preview with sample contacts ${icon('arrow-right')}</button></div>`
  }
  </div></div>${updatePanel()}</div></div>`
-  if (locked)
-    $('#unlock').onsubmit = async (e) => {
-      e.preventDefault()
-      const b = e.target.querySelector('button')
-      b.disabled = true
+  if (sessionStorage.getItem('signedOut')) {
+    sessionStorage.removeItem('signedOut')
+    notify('Signed out remotely. Enter your vault password.')
+  }
+  if (locked) {
+    const form = $('#unlock')
+    async function attempt(useDevice) {
+      const buttons = form.querySelectorAll('button')
+      buttons.forEach((b) => (b.disabled = true))
       try {
-        const k = await unlock(e.target.password.value, disk.header)
-        const s = await open(k, disk.header.id, disk.packet)
-        key = k
-        state = s
-        start()
+        const force = !!form.force?.checked
+        if (force && useDevice)
+          throw Error('Enter your vault password to sign out other devices.')
+        await login(
+          useDevice ? null : form.password.value,
+          !!form.device?.checked,
+          force,
+        )
       } catch (err) {
         fail(err)
-        b.disabled = false
+        buttons.forEach((b) => (b.disabled = false))
       }
     }
+    if (disk.device) {
+      const button = form.querySelector('[data-a=device]')
+      button.onclick = () => attempt(true)
+      if (form.force)
+        form.force.onchange = () => (button.disabled = form.force.checked)
+    }
+    $('#unlock').onsubmit = async (e) => {
+      e.preventDefault()
+      await attempt(false)
+    }
+  }
 }
 async function install(header, k, s) {
-  const next = { header, revision: uid(), packet: await seal(k, header.id, s) }
+  const next = {
+    header,
+    linked: !!s.account,
+    revision: uid(),
+    packet: await seal(k, header.id, s),
+  }
   await commit(undefined, next)
   disk = next
   key = k
@@ -172,7 +305,7 @@ async function install(header, k, s) {
   navigator.storage?.persist?.().catch(() => {})
   start()
 }
-function save(change) {
+function save(change, metadata = {}) {
   const signal = controller.signal
   const task = queue.then(async () => {
     signal.throwIfAborted()
@@ -180,6 +313,9 @@ function save(change) {
     change(s)
     if (!demo) {
       const next = {
+        device: disk.device,
+        ...metadata,
+        linked: !!s.account,
         header: disk.header,
         revision: uid(),
         packet: await seal(key, disk.header.id, s),
@@ -270,7 +406,7 @@ function preview() {
     birthday: sampleBirthday([0, 1, 7, 24][i] ?? i * 19, [57, 34, 42][i]),
     org: i % 2 ? 'North Studio' : 'Studio Bloom',
     title: i % 2 ? 'Architect' : 'Designer',
-    groups: ['Friends', 'Work', 'Family'][i % 3],
+    groups: ['friends', 'work', 'family'][i % 3],
     phones: [
       { label: 'mobile', id: uid(), value: `+1 (415) 555-01${String(i + 10)}` },
     ],
@@ -436,7 +572,7 @@ function detail() {
    .join(
      '',
    )}${c.telegram ? info(fields.telegram, '@' + c.telegram, 'telegram') : ''}</div>
- <div class="card">${['birthday', 'groups', 'tags', 'notes']
+ <div class="card">${['birthday', 'groups', 'notes']
    .filter((f) => c[f])
    .map((f) => info(fields[f], c[f]))
    .join('')}</div>
@@ -491,7 +627,6 @@ function edit(c) {
    </div>
    <div id="groupOptions" role="listbox" aria-label="Group suggestions" hidden></div>
  </div>
- ${input('Tags', 'tags', c.tags, 'text', 'placeholder="Comma separated"')}
  <label>Notes<textarea name="notes">${esc(c.notes)}</textarea></label>
  ${input('Photo', 'image', '', 'file', 'accept="image/jpeg,image/png"')}${c.photo ? '<label class="check"><input type="checkbox" name="clear">Remove photo</label>' : ''}
  ${actions('Save')}`,
@@ -540,8 +675,10 @@ function edit(c) {
         if (image) s.photos[next.photo] = image
         edited(s, next)
       })
-      filter = 'All Contacts'
-      group = false
+      if (!group || !matches(next, filter, true)) {
+        filter = 'All Contacts'
+        group = false
+      }
       search = ''
       selected = next.id
       close()
@@ -579,7 +716,7 @@ function importForm(text = '') {
  <div class="pair">${btn('example', 'Insert example', '', 'text')}${btn('file', 'Choose file', 'file-up', 'text')}</div>
  <input hidden type="file" id="source" accept=".vcf,.vcard,.csv,.txt">
  <label>Contact data<textarea name="source" class="paste" required autofocus placeholder="${esc(example)}">${esc(text)}</textarea></label>
- <small>CSV header: name,phone,email,org,title,telegram,birthday,groups,tags,notes</small>
+ <small>CSV header: name,phone,email,org,title,telegram,birthday,groups,notes</small>
  ${actions('Parse')}`,
     (data) => reviewImport(data.get('source')),
   )
@@ -599,7 +736,6 @@ const describeHTML = (c) =>
     ...Object.keys(lists).flatMap((f) => c[f].map((x) => describeItem(f, x))),
     esc(c.birthday),
     esc(c.groups),
-    esc(c.tags),
     esc(c.notes),
     c.deleted ? 'In Trash' : '',
   ]
@@ -758,11 +894,15 @@ function settings() {
  ${btn('vcard', 'Export vCard', 'download', 'secondary')}
  ${btn('csv', 'Export CSV', 'download', 'secondary')}
  ${!demo ? btn('backup', 'Download encrypted backup', 'shield-check', 'secondary') : ''}
+ ${!demo ? btn('restore', 'Restore encrypted backup', 'archive-restore', 'secondary') : ''}
  </div><small id="copyResult" role="status"></small>
  <h3>${icon('laptop')}Application</h3>${updatePanel()}
  <h3>${icon('lock-keyhole')}Security</h3>
  ${!demo ? '<p>Locks after 15 minutes of inactivity. Passwords cannot be recovered.</p>' : ''}
  <div class="settingsActions">${btn('lock', demo ? 'Exit preview' : 'Lock vault', demo ? 'x' : 'lock-keyhole', 'secondary')}
+ ${!demo && canRemember && !disk.device ? btn('remember', 'Remember this device', '', 'secondary') : ''}
+ ${!demo && disk.device ? btn('logout', 'Log out and forget device', '', 'secondary') : ''}
+ ${linked ? btn('force', 'Force logout other devices', '', 'secondary') : ''}
  ${!demo ? btn('remove', 'Remove local vault', '', 'danger') : ''}</div>
  </div>`,
   )
@@ -798,13 +938,17 @@ async function finishConnect() {
           ? { header, key: await unlock(password, header) }
           : await create(password)
         if (!header) await box.put('/vault.json', vault.header)
+        bind.generation = await checkpoint(box, vault.key, vault.header)
         access = result.access
         await install(vault.header, vault.key, { ...empty(), ...bind })
       },
     )
   } else {
     if (!header) await box.put('/vault.json', disk.header)
-    await save((s) => Object.assign(s, bind))
+    bind.generation = await checkpoint(box, key, disk.header)
+    const changed = bind.generation !== (state.generation ?? null)
+    if (changed && !passwordVerified) return forgetAndLock(true)
+    await save((s) => Object.assign(s, bind), changed ? { device: null } : {})
     access = result.access
     problem = ''
     side()
@@ -837,21 +981,34 @@ function schedule(delay = 600) {
   clearTimeout(syncTimer)
   syncTimer = setTimeout(() => sync(), delay)
 }
-async function sync(manual = false) {
+async function sync(manual = false, checkOnly = false) {
   if (syncing || !state?.account) return
-  clearTimeout(syncTimer)
   syncing = true
-  if (!state.last || count(state.pending) || syncBar.dataset.phase === 'error')
-    showSyncBar('pending')
-  progress = { phase: 'Connecting' }
-  problem = ''
-  side()
+  if (!checkOnly) {
+    clearTimeout(syncTimer)
+    if (
+      !state.last ||
+      count(state.pending) ||
+      syncBar.dataset.phase === 'error'
+    )
+      showSyncBar('pending')
+    progress = { phase: 'Connecting' }
+    problem = ''
+    side()
+  }
   try {
     if (!navigator.onLine) throw Error('Offline. Changes are saved locally.')
     const run = async () => {
       access ??= await refresh(state.auth)
+      const box = api(access, controller.signal)
+      const generation = await checkpoint(box, key, disk.header)
+      if (generation !== (state.generation ?? null)) {
+        await forgetAndLock(true)
+        return
+      }
+      if (checkOnly) return
       await synchronize(
-        api(access, controller.signal),
+        box,
         key,
         disk.header,
         () => state,
@@ -863,16 +1020,21 @@ async function sync(manual = false) {
       )
     }
     await navigator.locks.request('contacts:' + disk.header.id, async () => {
-      if ((await load())?.revision !== disk.revision)
+      if (!checkOnly && (await load())?.revision !== disk.revision)
         throw Error('Vault changed in another tab. Reload to sync.')
       try {
         await run()
       } catch (e) {
-        if (e.status !== 401 || !state.auth?.refresh) throw e
+        if (e.status !== 401 || !state?.auth?.refresh) throw e
         access = null
         await run()
       }
     })
+    if (!state) return
+    if (checkOnly) {
+      if (count(state.pending)) schedule()
+      return
+    }
     if (Object.keys(state.pending).some((id) => !state.conflicts[id])) {
       schedule()
     } else if (count(state.pending) || count(state.conflicts)) {
@@ -889,7 +1051,7 @@ async function sync(manual = false) {
   } finally {
     syncing = false
     progress = null
-    if (state) render()
+    if (state && (!checkOnly || problem)) render()
   }
 }
 document.addEventListener('visibilitychange', () => {
@@ -899,6 +1061,19 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 window.addEventListener('online', () => schedule())
+setInterval(() => {
+  if (
+    !document.hidden &&
+    navigator.onLine &&
+    !syncing &&
+    state?.account &&
+    (access || state.auth?.refresh) &&
+    state.last &&
+    !problem &&
+    !count(state.pending)
+  )
+    sync(false, true)
+}, 120000)
 function passwordDialog(title, fresh, handler) {
   dialog(
     title,
@@ -916,17 +1091,51 @@ function passwordDialog(title, fresh, handler) {
 function restoreDialog() {
   dialog(
     'Restore backup',
-    `${input('Encrypted backup', 'file', '', 'file', 'accept=".json,.vault" required')}${input('Vault password', 'password', '', 'password', 'required')}${actions('Restore')}`,
+    `${input('Encrypted backup', 'file', '', 'file', 'accept=".json,.vault,application/json" required')}${input('Backup password', 'password', '', 'password', 'required')}${actions('Preview backup')}`,
     async (data) => {
       const { header, packet } = JSON.parse(await data.get('file').text())
       const k = await unlock(data.get('password'), header)
-      const s = {
-        ...empty(),
-        ...(await open(k, header.id + ':backup', packet)),
-      }
-      for (const c of s.contacts) s.pending[c.id] = true
-      s.contactsUpdatedAt = Date.now()
-      await install(header, k, s)
+      const restored = validateBackup(
+        await open(k, header.id + ':backup', packet),
+      )
+      const active = restored.contacts.filter((c) => !c.deleted).length
+      const snapshot = state?.contacts
+      const summary = `<p>${active} contacts · ${restored.contacts.length - active} in Trash · ${count(restored.conflicts)} conflicts</p>`
+      if (!disk)
+        return dialog(
+          'Restore backup',
+          summary + actions('Restore'),
+          async () => {
+            const s = { ...empty(), ...restored, contactsUpdatedAt: Date.now() }
+            for (const c of s.contacts) s.pending[c.id] = true
+            await install(header, k, s)
+          },
+        )
+      const ids = new Set(snapshot.map((c) => c.id))
+      const added = restored.contacts.filter((c) => !ids.has(c.id)).length
+      dialog(
+        'Restore encrypted backup',
+        `${summary}
+        <p>Your current password and Dropbox connection stay in use. Changes will sync to connected devices.</p>
+        <label class="check"><input type="radio" name="mode" value="merge" checked>Merge: add ${added} records with new IDs. Keep existing versions.</label>
+        <label class="check"><input type="radio" name="mode" value="replace">Replace: use backup versions and move other contacts to Trash.</label>
+        ${actions('Restore contacts')}`,
+        async (choice) => {
+          if (syncing) throw Error('Wait for sync to finish.')
+          await save((s) => {
+            if (!same(snapshot, s.contacts))
+              throw Error('Contacts changed. Preview the backup again.')
+            restoreContacts(s, restored, choice.get('mode') === 'replace')
+          })
+          close()
+          filter = 'All Contacts'
+          group = false
+          search = ''
+          shell()
+          syncAfterSave()
+          notify('Backup restored.')
+        },
+      )
     },
   )
 }
@@ -1037,6 +1246,46 @@ async function action(a, v, b) {
       return preview()
     case 'lock':
       return lock()
+    case 'logout':
+      return forgetAndLock()
+    case 'remember':
+      return passwordDialog('Remember this device', false, async (password) => {
+        const device = await rememberDevice(password, disk.header)
+        await save(() => {}, { device })
+        settings()
+        notify('Device unlock enabled. Keep your vault password safe.')
+      })
+    case 'force':
+      return passwordDialog(
+        'Force logout other devices',
+        false,
+        async (password) => {
+          await unlock(password, disk.header)
+          if (!access && !state.auth?.refresh)
+            throw Error('Reconnect Dropbox first.')
+          await navigator.locks.request(
+            'contacts:' + disk.header.id,
+            async () => {
+              controller.signal.throwIfAborted()
+              if ((await load())?.revision !== disk.revision)
+                throw Error(
+                  'Vault changed in another tab. Reload before continuing.',
+                )
+              access = state.auth?.refresh ? await refresh(state.auth) : access
+              const generation = await checkpoint(
+                api(access, controller.signal),
+                key,
+                disk.header,
+                true,
+              )
+              await save((s) => (s.generation = generation))
+            },
+          )
+          tabs.postMessage(disk.header.id)
+          close()
+          notify('Other devices will lock on their next Dropbox check.')
+        },
+      )
     case 'menu':
       return $('.workspace').classList.toggle('menu')
     case 'back':
@@ -1055,7 +1304,7 @@ async function action(a, v, b) {
       showDetail()
       return
     case 'new':
-      return edit(blank())
+      return edit({ ...blank(), groups: group ? filter : '' })
     case 'edit':
       return edit(c)
     case 'minus':

@@ -357,6 +357,13 @@ button:disabled {
   gap: 10px;
   margin-bottom: 16px;
 }
+#unlock label.check {
+  margin: 4px 0 0;
+}
+#unlock small {
+  color: var(--muted);
+  line-height: 1.4;
+}
 .workspace {
   height: 100vh;
   height: 100dvh;
@@ -789,7 +796,7 @@ footer {
   justify-content: flex-end;
   margin-top: 22px;
 }
-input:not([type='checkbox']),
+input:not([type='checkbox'], [type='radio']),
 textarea,
 select {
   font-weight: 400;
@@ -809,13 +816,14 @@ label.check {
   display: flex;
   cursor: pointer;
 }
-input[type='checkbox'] {
+input[type='checkbox'],
+input[type='radio'] {
   height: 17px;
   width: 17px;
   accent-color: var(--blue);
   flex: none;
 }
-label:not(.search) input:not([type='checkbox']),
+label:not(.search) input:not([type='checkbox'], [type='radio']),
 textarea,
 select,
 .item input {
@@ -1025,6 +1033,9 @@ mark.phoneReview {
   }
   .art {
     height: clamp(165px, 30dvh, 270px);
+  }
+  .intro:has(#unlock) .art {
+    height: min(16dvh, 125px);
   }
   .art img {
     width: auto;

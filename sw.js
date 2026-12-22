@@ -10,6 +10,7 @@ const assets = [
   'vault.js',
   'contacts.js',
   'groups.js',
+  'restore.js',
   'phones.js',
   'phone-metadata.js',
   'dropbox.js',

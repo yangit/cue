@@ -30,6 +30,7 @@
 
 - **Search** by name, company, phone number, email, Telegram username or notes.
 - **Groups** let you organise contacts with labels. In the editor, tap **Add group…** to pick an existing group or type a new name and tap **Create**. Enter, comma or saving the contact also adds the name. Tap **×** to remove a label from that contact.
+- Creating a contact inside a group selects that group automatically. Group names are lowercase: `Work` and `WORK` both become `work`.
 - **Call or message** using the most recently edited number, or tap a specific number. Add a Telegram username with or without `@`. **Share** sends one contact as a vCard.
 - **Paste formatted numbers** with a `+` country code. Cue displays `+7 (909) 232-23-23` and copies `+79092322323`. A pink number starts with `8` without a country code. Cue leaves it unchanged for you to review.
 - **Birthdays** puts the next month first. The number beside a name is the age the person will turn. Enter `YYYY-MM-DD` or just `MM-DD` if you don’t know the year.
@@ -80,7 +81,7 @@ Alex Morgan,+14155550123,alex@example.com,Example Company,1990-04-12,"Friends,Wo
 Sam Lee,+14155550125,sam@example.com,,09-03,Friends
 ```
 
-Use `name` for the full name and `org` for the company. Optional columns include `title`, `telegram`, `tags` and `notes`. Quote fields that contain commas.
+Use `name` for the full name and `org` for the company. Optional columns include `title`, `telegram`, `groups` and `notes`. Quote fields that contain commas.
 
 </details>
 
@@ -114,12 +115,21 @@ On the welcome screen choose **Connect Dropbox**, sign in to the same Dropbox ac
 | --- | --- |
 | A private copy of the full vault | **Settings → Download encrypted backup** |
 | A fresh device without Dropbox | **Restore backup** on the welcome screen, then the original password |
+| An existing vault | **Settings → Restore encrypted backup**, select the `.vault` file and enter its original password |
 | Contacts for another address book | **Settings → Export vCard**, **Copy all VCF** or **Export CSV** |
+
+Preview the counts before restoring. **Merge** adds missing contact IDs and keeps local versions of matching IDs, including Trash. **Replace** applies the backup versions and moves contacts absent from the backup to Trash. These changes sync to Dropbox if connected. The current vault password stays the same.
 
 > [!WARNING]
 > vCard, CSV and clipboard exports are **unencrypted**. They exclude Trash. CSV also excludes photos.
 
 Keep independent backups even if you sync. Clearing website data, storage eviction or removing an installation can erase local changes. Test restoring in a separate browser profile before removing your original vault. Backups exclude Dropbox credentials.
+
+## Device unlock and sign-out
+
+Select **Remember this device** when unlocking with your password or in **Settings → Security**. Cue stores a locally wrapped vault key, not your password. After a reload or 15 minutes of inactivity, tap **Unlock with biometrics**. Your device may offer its PIN or passcode. If your browser or authenticator lacks WebAuthn PRF support, use your vault password.
+
+**Lock vault** keeps device unlock enabled. **Log out and forget device** removes the local unlock key. **Force logout other devices** requires your vault password and Dropbox. It creates an encrypted checkpoint; other Cue 2 devices forget their unlock key and require the password when they next check Dropbox. Use **Stay connected** for automatic checks. Offline, disconnected or older clients and independent backups cannot be locked remotely. This does not revoke Dropbox access or change your vault password.
 
 ## How privacy works
 

@@ -1,16 +1,13 @@
-import { split } from './contacts.js'
-
-export const groupKey = (name) => name.trim().normalize().toLowerCase()
+import { split, groupKey } from './contacts.js'
 
 export function groupNames(contacts) {
-  const names = new Map()
+  const names = new Set()
   for (const contact of contacts) {
     for (const name of split(contact.groups)) {
-      const key = groupKey(name)
-      if (!names.has(key)) names.set(key, name)
+      names.add(groupKey(name))
     }
   }
-  return [...names.values()].sort((a, b) => a.localeCompare(b))
+  return [...names].sort((a, b) => a.localeCompare(b))
 }
 
 // Keep the comma-separated vault format so older devices can still sync.
@@ -18,28 +15,26 @@ export function groupPicker(container, names, original) {
   const input = container.querySelector('input')
   const chips = container.querySelector('.groupChips')
   const list = container.querySelector('[role=listbox]')
-  const known = new Map(names.map((name) => [groupKey(name), name]))
-  const selected = new Map()
+  const known = new Set(names)
+  const selected = new Set()
   let active = -1
 
   function add(text, target = selected) {
     for (const name of split(text)) {
-      const key = groupKey(name)
-      if (!target.has(key)) target.set(key, known.get(key) ?? name)
+      target.add(groupKey(name))
     }
   }
   add(original)
-  const initial = [...selected.keys()]
 
   function renderChips() {
     chips.replaceChildren()
-    for (const [key, name] of selected) {
+    for (const name of selected) {
       const chip = document.createElement('button')
       chip.type = 'button'
       chip.textContent = name
       chip.setAttribute('aria-label', `Remove ${name} from contact`)
       chip.onclick = () => {
-        selected.delete(key)
+        selected.delete(name)
         renderChips()
         input.focus()
         suggest()
@@ -75,9 +70,9 @@ export function groupPicker(container, names, original) {
       item.onclick = () => choose(name)
       list.append(item)
     }
-    if (query && !known.has(query) && !selected.has(query)) option(text, true)
-    for (const [key, name] of known) {
-      if (!selected.has(key) && key.includes(query)) option(name)
+    if (query && !known.has(query) && !selected.has(query)) option(query, true)
+    for (const name of known) {
+      if (!selected.has(name) && name.includes(query)) option(name)
     }
     if (list.childElementCount) {
       list.hidden = false
@@ -123,14 +118,8 @@ export function groupPicker(container, names, original) {
     }
   }
   return () => {
-    const saved = new Map(selected)
+    const saved = new Set(selected)
     add(input.value, saved)
-    const keys = [...saved.keys()]
-    if (
-      keys.length === initial.length &&
-      keys.every((key, i) => key === initial[i])
-    )
-      return original
-    return [...saved.values()].join(', ')
+    return [...saved].join(', ')
   }
 }
