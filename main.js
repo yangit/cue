@@ -1,4 +1,5 @@
 import { updatePanel, watchServer, reloadApp } from './updates.js'
+import { phoneDetails } from './phones.js'
 import {
   uid,
   create,
@@ -34,7 +35,6 @@ import {
   authorize,
   exchange,
   callback,
-  appKey,
   refresh,
   synchronize,
 } from './dropbox.js'
@@ -375,9 +375,10 @@ function render() {
         letter = first
         const name = `<span>${esc(c.name)}${q && c.org ? `<small>${esc(c.org)}</small>` : ''}</span>`
         if (birthday) {
-          const age = birthday.age === null
-            ? ''
-            : `<strong class="birthdayAge" title="Turns ${birthday.age}" aria-label="Turns ${birthday.age}">${birthday.age}</strong>`
+          const age =
+            birthday.age === null
+              ? ''
+              : `<strong class="birthdayAge" title="Turns ${birthday.age}" aria-label="Turns ${birthday.age}">${birthday.age}</strong>`
           return (
             head +
             `<button data-a="select" data-value="${c.id}" class="${selected === c.id ? 'chosen' : ''}"><time class="${birthday.upcoming ? 'soon' : ''}" title="${birthday.date.toDateString()}">${birthday.label}</time>${name}${age}</button>`
@@ -392,6 +393,12 @@ function render() {
     `<div class="empty"><p>${q ? 'No results' : byBirthday ? 'No birthdays saved' : 'No contacts'}</p>${btn('import', 'Import contacts', '', 'text')}</div>`
   detail()
 }
+const phoneHint = 'No country code. Check this number before calling.'
+function phoneText({ display, review }) {
+  return review
+    ? `<mark class="phoneReview" title="${phoneHint}">${esc(display)}</mark>`
+    : esc(display)
+}
 function detail() {
   const c = current()
   const back = tool('back', 'Back', 'chevron-left', 'mobile')
@@ -400,7 +407,7 @@ function detail() {
       `${back}<div class="empty"><img src="book.svg" alt=""><h2>${state.contacts.length ? 'No contact selected' : 'Your contacts start here'}</h2>${btn('new', 'New contact', 'plus', 'primary')}${btn('import', 'Import contacts', 'import', 'text')}</div>`
     return
   }
-  const phone = c.phones[0]?.value,
+  const phone = c.phones.length ? phoneDetails(c.phones[0].value).clean : '',
     email = c.emails[0]?.value
   const telegramLink = (content) =>
     `<a href="https://t.me/${encodeURIComponent(c.telegram)}" target="_blank" rel="noopener noreferrer">${content}</a>`
@@ -411,8 +418,11 @@ function detail() {
   const tel = (s) => s?.replace(/[^+\d*#,;]/g, '')
   const info = (label, value, f) => {
     let content = esc(value)
-    if (f === 'phones')
-      content = `<a href="tel:${esc(tel(value))}">${content}</a>`
+    if (f === 'phones') {
+      const number = phoneDetails(value)
+      value = number.clean
+      content = `<a href="tel:${esc(tel(value))}">${phoneText(number)}</a>`
+    }
     if (f === 'emails')
       content = `<a href="mailto:${encodeURIComponent(value)}">${content}</a>`
     if (f === 'telegram') content = telegramLink(content)
@@ -454,7 +464,11 @@ function itemRow(
   f,
   x = { id: uid(), label: f === 'phones' ? 'mobile' : 'home', value: '' },
 ) {
-  return `<div class="item" data-id="${x.id}"><input aria-label="${lists[f]} label" value="${esc(x.label)}"><input aria-label="${lists[f]}" placeholder="${lists[f]}" type="${f === 'phones' ? 'tel' : f === 'emails' ? 'email' : 'text'}" value="${esc(x.value)}">${tool('minus', 'Remove', 'x')}</div>`
+  const number = f === 'phones' ? phoneDetails(x.value) : null
+  const warning = number?.review
+    ? `class="phoneReview" title="${phoneHint}"`
+    : ''
+  return `<div class="item" data-id="${x.id}"><input aria-label="${lists[f]} label" value="${esc(x.label)}"><input aria-label="${lists[f]}" placeholder="${lists[f]}" type="${f === 'phones' ? 'tel' : f === 'emails' ? 'email' : 'text'}" value="${esc(number?.display ?? x.value)}" ${warning}>${tool('minus', 'Remove', 'x')}</div>`
 }
 function edit(c) {
   const phoneEdits = new Map()
@@ -530,9 +544,18 @@ function edit(c) {
     },
   )
   let lastEdit = 0
-  modal.querySelector('#phones').addEventListener('input', (event) => {
+  const phones = modal.querySelector('#phones')
+  phones.addEventListener('focusout', ({ target }) => {
+    if (target.type === 'tel') target.value = phoneDetails(target.value).display
+  })
+  phones.addEventListener('input', (event) => {
     const row = event.target.closest('.item')
     if (!row) return
+    if (event.target.type === 'tel') {
+      const { review } = phoneDetails(event.target.value)
+      event.target.classList.toggle('phoneReview', review)
+      event.target.title = review ? phoneHint : ''
+    }
     lastEdit = Math.max(lastEdit + 1, Date.now())
     phoneEdits.set(row.dataset.id, lastEdit)
   })
@@ -553,19 +576,19 @@ function importForm(text = '') {
     if (file) modal.querySelector('textarea').value = await file.text()
   }
 }
-const describe = (c) =>
+const describeItem = (field, item) =>
+  `${esc(item.label)}: ${field === 'phones' ? phoneText(phoneDetails(item.value)) : esc(item.value)}`
+const describeHTML = (c) =>
   [
-    c.name,
-    c.org,
-    c.title,
-    c.telegram && '@' + c.telegram,
-    ...Object.keys(lists).flatMap((f) =>
-      c[f].map((x) => x.label + ': ' + x.value),
-    ),
-    c.birthday,
-    c.groups,
-    c.tags,
-    c.notes,
+    esc(c.name),
+    esc(c.org),
+    esc(c.title),
+    c.telegram && '@' + esc(c.telegram),
+    ...Object.keys(lists).flatMap((f) => c[f].map((x) => describeItem(f, x))),
+    esc(c.birthday),
+    esc(c.groups),
+    esc(c.tags),
+    esc(c.notes),
     c.deleted ? 'In Trash' : '',
   ]
     .filter(Boolean)
@@ -620,7 +643,7 @@ function reviewImport(text) {
      error
        ? `<p>Record ${i + 1}: ${esc(error)}</p>`
        : `<div><label class="check"><input name="pick" type="checkbox" value="${i}" ${status === 'exact' ? 'disabled' : status === 'new' ? 'checked' : ''}>${esc(c.name)} · ${status}</label>
- <div class="compare"><div>${esc(describe(c))}</div>${status === 'possible' ? `<div>Existing:\n${esc(describe(other))}</div>` : ''}</div></div>`,
+ <div class="compare"><div>${describeHTML(c)}</div>${status === 'possible' ? `<div>Existing:\n${describeHTML(other)}</div>` : ''}</div></div>`,
    )
    .join('')}</div>
  <footer>${btn('previous', 'Back')}${submit('Save to Contacts')}</footer>`,
@@ -737,10 +760,8 @@ function connect() {
   dialog(
     'Connect Dropbox',
     `<p>Sign in with Dropbox to sync your encrypted contacts. ${disk ? 'Your vault will be linked only if it matches.' : 'Connect to an existing vault, or create one in an empty app folder.'}</p>
- ${appKey ? '' : `${input('Dropbox App Folder app key', 'client', state?.auth?.client || '', 'text', 'required autofocus')}<small>Register this exact redirect URI in the Dropbox app console: ${esc(callback)}</small>`}
  <label class="check"><input type="checkbox" name="remember">Stay connected on this device</label><small>When selected, the refresh token is encrypted in your local vault.</small>${actions('Continue to Dropbox')}`,
-    (data) =>
-      authorize(appKey || data.get('client').trim(), data.has('remember')),
+    (data) => authorize(data.has('remember')),
   )
 }
 async function finishConnect() {
@@ -902,25 +923,25 @@ function resolve(c) {
     remote = state.conflicts[id],
     base = state.base[id]?.value
   const { result, conflicts } = merge(base, c, remote.value)
-  const show = (v) =>
+  const show = (v, path) =>
     v == null
       ? 'Removed'
       : typeof v === 'object'
         ? v.name
-          ? describe(v)
-          : v.label + ': ' + v.value
-        : String(v)
+          ? describeHTML(v)
+          : describeItem(path.split(':')[0], v)
+        : esc(v)
   dialog(
     'Review conflict',
-    `<h3>Merged preview</h3><div class="compare">${esc(describe(result))}</div>
+    `<h3>Merged preview</h3><div class="compare">${describeHTML(result)}</div>
  ${conflicts
    .map(
      (
        { path, b, l, r },
        i,
      ) => `<fieldset><legend>${esc(path.split(':')[0])}</legend>
- <p>Original: ${esc(show(b))}</p>
- <div class="compare"><div>This device:\n${esc(show(l))}</div><div>Dropbox:\n${esc(show(r))}</div></div>
+ <p>Original: ${show(b, path)}</p>
+ <div class="compare"><div>This device:\n${show(l, path)}</div><div>Dropbox:\n${show(r, path)}</div></div>
  <select name="${i}" aria-label="Resolution" required><option value="">Choose…</option><option value="l">${l?.deleted ? 'Confirm deletion' : r?.deleted ? 'Restore this device' : 'This device'}</option><option value="r">${r?.deleted ? 'Confirm deletion' : l?.deleted ? 'Restore Dropbox' : 'Dropbox'}</option>
  ${path.includes(':') && l && r ? '<option value="both">Keep both</option>' : ''}
  ${(typeof l === 'string' && path !== 'photo') || path.includes(':') ? '<option value="manual">Manual value</option>' : ''}</select>
@@ -948,7 +969,9 @@ function resolve(c) {
                 : path.includes(':')
                   ? {
                       ...(l || r),
-                      value,
+                      value: path.startsWith('phones:')
+                        ? phoneDetails(value).stored
+                        : value,
                       ...(path.startsWith('phones:')
                         ? { editedAt: Date.now() }
                         : {}),

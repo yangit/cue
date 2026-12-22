@@ -1,4 +1,5 @@
 import { uid } from './vault.js'
+import { phoneDetails } from './phones.js'
 
 // Compare local calendar dates, including across daylight-saving changes.
 export function birthdays(contacts, now = new Date()) {
@@ -28,9 +29,10 @@ export function birthdays(contacts, now = new Date()) {
         : +date === +tomorrow
           ? 'Tomorrow'
           : date.toLocaleDateString('en', { month: 'short', day: 'numeric' })
-    const age = birthYear > 0 && birthYear <= date.getFullYear()
-      ? date.getFullYear() - birthYear
-      : null
+    const age =
+      birthYear > 0 && birthYear <= date.getFullYear()
+        ? date.getFullYear() - birthYear
+        : null
     result.set(c.id, { date, label, age, upcoming: date <= limit })
   }
   return result
@@ -87,7 +89,10 @@ export function same(a, b) {
 const plain = (c) => [
   ...Object.keys(fields).map((f) => c[f] ?? ''),
   ...Object.keys(lists).map((f) =>
-    c[f].map(({ label, value }) => [label, value]),
+    c[f].map(({ label, value }) => [
+      label,
+      f === 'phones' ? phoneDetails(value).stored : value,
+    ]),
   ),
   c.photo || '',
 ]
@@ -321,7 +326,10 @@ export function parse(text) {
     records = []
   const add = (fn) => {
     try {
-      records.push({ contact: fn() })
+      const contact = fn()
+      for (const phone of contact.phones)
+        phone.value = phoneDetails(phone.value).stored
+      records.push({ contact })
     } catch (e) {
       records.push({ error: e.message })
     }
@@ -379,8 +387,14 @@ export function updatedPhones(previous, phones, edits) {
   return phones
     .map((phone) => {
       const old = saved.get(phone.id)
-      if (samePhone(old, phone)) return old
-      return { ...phone, editedAt: edits.get(phone.id) ?? now }
+      const value = phoneDetails(phone.value).stored
+      if (
+        old &&
+        old.label === phone.label &&
+        phoneDetails(old.value).stored === value
+      )
+        return old
+      return { ...phone, value, editedAt: edits.get(phone.id) ?? now }
     })
     .sort(newestPhone)
 }

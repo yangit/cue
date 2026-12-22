@@ -30,6 +30,7 @@
 
 - **Search** by name, company, phone number, email, Telegram username or notes. Use favourites, groups and tags to organise your list.
 - **Call or message** using the most recently edited number, or tap a specific number. Add a Telegram username with or without `@`. **Share** sends one contact as a vCard.
+- **Paste formatted numbers** with a `+` country code. Cue displays `+7 (909) 232-23-23` and copies `+79092322323`. A pink number starts with `8` without a country code. Cue leaves it unchanged for you to review.
 - **Birthdays** puts the next month first. The number beside a name is the age the person will turn. Enter `YYYY-MM-DD` or just `MM-DD` if you don’t know the year.
 - **Trash** lets you restore deleted contacts. When sync is enabled, deletions and restores travel to your other devices too.
 
@@ -89,22 +90,12 @@ Dropbox is optional. Cue encrypts contacts and photos on your device before uplo
 ### First device
 
 1. Open **Settings → Connect Dropbox** in the vault you want to share across your devices.
-2. If asked for an **app key**, follow the setup below. Sign in on Dropbox and approve access. **Stay connected** stores an encrypted refresh token on this device. Otherwise, reconnect after locking or reloading.
+2. Select **Continue to Dropbox**, sign in to your own account and approve access. Cue already includes the public app key. **Stay connected** stores an encrypted refresh token on this device. Otherwise, reconnect after locking or reloading.
 3. Leave Cue open and unlocked. In **Settings**, wait for **0 pending**, check for conflicts and confirm **Last synced** shows a time.
-
-<details>
-<summary><strong>How to get a Dropbox app key</strong> · one registration for all your devices</summary>
-
-1. In the [Dropbox App Console](https://www.dropbox.com/developers/apps), select **Create app → Scoped access → App folder** and choose a unique name. App folder limits access to the app’s own files.
-2. In **Permissions**, enable `account_info.read`, `files.metadata.read`, `files.content.read` and `files.content.write`. Submit the changes.
-3. Under **Settings → OAuth 2 → Redirect URIs**, add the exact URL shown in Cue, including the final `/`. For this site it’s `https://yangit.github.io/cue/`.
-4. Copy the public **App key** into Cue. Use the same key on every device. Do **not** enter an app secret or access token.
-
-</details>
 
 ### Other devices
 
-On the welcome screen choose **Connect Dropbox**, use the same app key and account, and enter your existing vault password. If prompted to create a new Dropbox vault, check the account and app key before proceeding.
+On the welcome screen choose **Connect Dropbox**, sign in to the same Dropbox account and enter your existing vault password. If prompted to create a new vault, check that you’re using the same account and Cue deployment as on your first device.
 
 ### Reading the sync bar
 
@@ -141,7 +132,7 @@ Cue is a static site. No package installation, build step or application server 
 
 1. Fork this repository or copy its contents to a dedicated HTTPS site.
 2. For GitHub Pages, choose **Settings → Pages → Deploy from a branch → `main` → `/ (root)`**. Keep the site URL’s trailing slash.
-3. If using Dropbox, register **your own site URL** as a redirect URI. You can set the public `appKey` in `dropbox.js` so visitors don’t need to enter it. Keep secrets, tokens and real contact data out of the repository.
+3. For Dropbox sync, create a scoped **App folder** app in the [Dropbox App Console](https://www.dropbox.com/developers/apps). Enable `account_info.read`, `files.metadata.read`, `files.content.read` and `files.content.write`. Allow public clients for PKCE and register your exact HTTPS site URL as a redirect URI. Replace `appKey` in `dropbox.js` with your public app key. Never publish secrets, tokens or real contact data.
 4. Bump `version.js` when releasing changes. Add any new offline assets to `sw.js`.
 
 ## FAQ
@@ -170,10 +161,10 @@ The app caches its files. **Settings → Application → Check &amp; reload** co
 <details>
 <summary>Dropbox says the redirect URI is invalid. What should I check?</summary>
 
-Compare the registered URI with the one shown in Cue. The protocol, hostname, port, path and trailing slash must match exactly. `localhost` and `127.0.0.1` are different hosts.
+Open the [official site](https://yangit.github.io/cue/) using the trailing slash. If you self-host, check the registered URI against your site URL. The protocol, hostname, port, path and trailing slash must match exactly. `localhost` and `127.0.0.1` are different hosts.
 
 </details>
 
 ---
 
-<p align="center"><a href="https://yangit.github.io/cue/"><strong>Open Cue ↗</strong></a> · <a href="lucide-LICENSE.txt">Lucide icon credits</a></p>
+<p align="center"><a href="https://yangit.github.io/cue/"><strong>Open Cue ↗</strong></a> · <a href="lucide-LICENSE.txt">Lucide icons</a> · <a href="phone-LICENSE.txt">libphonenumber-js</a></p>

@@ -1,10 +1,10 @@
 import { uid, bytes, b64, validID, seal, open } from './vault.js'
 import { merge, same } from './contacts.js'
 
-// Public Dropbox App Folder key. A self-hosted user may also enter it at connection time.
-export const appKey = ''
+// Public OAuth client ID for Cue. Self-hosters should use their own App Folder key.
+const appKey = 'txoo8gwrzk7oart'
 export const callback = new URL('./', import.meta.url).href
-export async function authorize(client, remember) {
+export async function authorize(remember) {
   const verifier = uid() + uid(),
     state = uid()
   const challenge = b64(await crypto.subtle.digest('SHA-256', bytes(verifier)))
@@ -13,12 +13,12 @@ export async function authorize(client, remember) {
     .replace(/=+$/, '')
   sessionStorage.setItem(
     'oauth',
-    JSON.stringify({ verifier, state, client, remember }),
+    JSON.stringify({ verifier, state, client: appKey, remember }),
   )
   location.assign(
     'https://www.dropbox.com/oauth2/authorize?' +
       new URLSearchParams({
-        client_id: client,
+        client_id: appKey,
         redirect_uri: callback,
         response_type: 'code',
         state,

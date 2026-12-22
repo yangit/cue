@@ -859,6 +859,16 @@ fieldset .text {
 .item input:first-child {
   max-width: 27%;
 }
+mark.phoneReview,
+.item input.phoneReview {
+  background: #ffe1ef;
+  color: #a11056;
+  border-color: #ef94bf;
+}
+mark.phoneReview {
+  padding: 2px 5px;
+  border-radius: 5px;
+}
 .review {
   max-height: 45vh;
   overflow: auto;
