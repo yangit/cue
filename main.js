@@ -667,16 +667,20 @@ function detail() {
       : `<span>${icon(i)}${name}</span>`
   const tel = (s) => s?.replace(/[^+\d*#,;]/g, '')
   const info = (label, value, f) => {
-    let content = esc(value)
+    let content = esc(value),
+      whatsapp = ''
     if (f === 'phones') {
       const number = phoneDetails(value)
       value = number.clean
       content = `<a href="tel:${esc(tel(value))}">${phoneText(number)}</a>`
+      // Only full international numbers: wa.me needs the country code.
+      if (/^\+\d{7,15}$/.test(value))
+        whatsapp = `<a class="tool whatsapp" href="https://wa.me/${value.slice(1)}" target="_blank" rel="noopener noreferrer" title="WhatsApp" aria-label="WhatsApp ${esc(number.display)}">${icon('whatsapp')}</a>`
     }
     if (f === 'emails')
       content = `<a href="mailto:${encodeURIComponent(value)}">${content}</a>`
     if (f === 'telegram') content = telegramLink(content)
-    return `<div class="info"><div><small>${esc(label)}</small>${content}</div>${tool('copy', 'Copy', 'copy', '', value)}</div>`
+    return `<div class="info"><div><small>${esc(label)}</small>${content}</div><div class="actions">${whatsapp}${tool('copy', 'Copy', 'copy', '', value)}</div></div>`
   }
   $('article').innerHTML =
     `<div class="bar">${back}<div></div>${c.deleted ? btn('trash', 'Restore', 'rotate-ccw', 'text') : btn('edit', 'Edit', '', 'text')}</div>
@@ -1512,11 +1516,17 @@ async function action(a, v, b) {
     case 'share': {
       const files = [vcFile([c])]
       // Desktop share sheets are clumsy for contacts, so show the vCard text.
+      // Android Chrome may report .vcf as shareable, then reject it with
+      // NotAllowedError ("Permission denied"); fall back to the same window.
       if (
         matchMedia('(any-pointer: coarse)').matches &&
         navigator.canShare?.({ files })
       )
-        return navigator.share({ files, title: c.name })
+        try {
+          return await navigator.share({ files, title: c.name })
+        } catch (e) {
+          if (e.name === 'AbortError') return
+        }
       dialog(
         'Share ' + c.name,
         `<textarea class="paste" aria-label="Contact as VCF" readonly></textarea>

@@ -797,6 +797,18 @@ article .bar div {
 .info button {
   color: #808995;
 }
+.info .actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.info .whatsapp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: #1da851;
+}
 .info .icon {
   width: 16px;
 }
