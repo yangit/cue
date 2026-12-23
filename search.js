@@ -10,25 +10,16 @@ const latin =
 const letters = new Map(
   [...russian].map((ch, i) => [ch, latin[i] === '-' ? '' : latin[i]]),
 )
-// Letter-for-letter romanization, used for keyboard layout candidates.
-const roman = (s) => s.toLowerCase().replace(/[а-яё]/g, (ch) => letters.get(ch))
 export const fold = (s) =>
-  roman(s)
+  s
+    .toLowerCase()
+    .replace(/[а-яё]/g, (ch) => letters.get(ch))
     .replace(/x/g, 'ks')
     .replace(/kh/g, 'h')
     .replace(/w/g, 'v')
     .replace(/j/g, 'i')
     // Pairs only (Dmitriy/Dmitry); longer runs like ыыыы must not shrink to one i.
     .replace(/[iy]{1,2}/g, 'i')
-
-// The same physical key on a QWERTY/ЙЦУКЕН keyboard: Иут → ben, Ghbdtn → привет.
-const keys = new Map()
-const englishKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,."
-const russianKeys = 'ёйцукенгшщзхъфывапролджэячсмитьбю'
-for (let i = 0; i < englishKeys.length; i++) {
-  keys.set(englishKeys[i], russianKeys[i])
-  keys.set(russianKeys[i], englishKeys[i])
-}
 
 // Nickname groups match whole words, so Ben finds Беня but not Bentley's nicknames.
 const families = [
@@ -66,17 +57,11 @@ function termMatcher(term) {
       group.has(key) ||
       (key.length >= 3 && [...group].some((s) => s.startsWith(key))),
   )
-  // No spelling folding here: ыыыыыыы must stay yyyyyyy, not collapse to i.
-  const swapped =
-    term.length >= 3 &&
-    [...term].every((ch) => keys.has(ch)) &&
-    roman([...term].map((ch) => keys.get(ch)).join(''))
-  return ({ word, folded, romanized }) => {
+  return ({ word, folded }) => {
     if (word === term) return 0
     if (word.includes(term)) return 1
     if (folded.includes(key)) return 2
     if (nicknames.some((group) => group.has(folded))) return 3
-    if (swapped?.length >= 3 && romanized.startsWith(swapped)) return 4
     return Infinity
   }
 }
@@ -90,12 +75,13 @@ const words = (text) =>
   ).map((word) => ({
     word,
     folded: fold(word),
-    romanized: roman(word),
   }))
 
-// Formatting ignored inside numbers: spaces, dashes, dots, parentheses and +.
-const separators = /[\s\-.()+‐-―−]/g
-const numeric = /^[\d\s\-.()+‐-―−]*\d[\d\s\-.()+‐-―−]*$/
+// Formatting ignored inside numbers: any space or dash, dots, parentheses, +
+// and invisible marks. Copied numbers often carry direction marks
+// (U+202A…U+202C) and non-breaking hyphens (U+2011).
+const separators = /[\s\p{Zs}\p{Pd}\p{Cf}.()+−]/gu
+const invisible = /\p{Cf}/gu
 
 // A number query matches a contiguous run of digits in phones, then notes,
 // ignoring formatting: 090 finds +7(909)001-09-22 but not +7 914 009122.
@@ -106,11 +92,11 @@ function numberRank(c, number) {
 }
 
 // Returns matching contacts ranked: exact, substring, transliteration,
-// other fields, nickname, keyboard layout. Ties keep the input order.
+// other fields, nickname. Ties keep the input order.
 export function searchContacts(contacts, query) {
-  const q = query.trim().toLowerCase().normalize()
+  const q = query.replace(invisible, '').trim().toLowerCase().normalize()
   if (!q) return contacts
-  const number = numeric.test(q) && digits(q)
+  const number = /^\d+$/.test(q.replace(separators, '')) && digits(q)
   const terms = /\p{L}/u.test(q) ? q.split(/\s+/).map(termMatcher) : []
   const text = (v) => (v || '').toLowerCase().normalize().includes(q)
   function rank(c) {
