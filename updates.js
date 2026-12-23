@@ -3,24 +3,40 @@ const workers = navigator.serviceWorker
 let status = 'checking'
 let available
 let busy = false
+let checking = false
 let probe
 
+const button = (action, icon, label, title, disabled) =>
+  `<button type="button" data-a="${action}" ${disabled ? 'disabled' : ''} title="${title}">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#${icon}"/></svg>${label}
+    </button>`
+
 export function updatePanel() {
-  const offline = status === 'offline'
   const label = {
     checking: 'Checking server…',
     offline: 'Server offline · cached version',
     online: 'Server online',
     update: `Update available · v${available}`,
-  }[status]
+  }[checking ? 'checking' : status]
   return `<div class="release">
     <span>v${version}</span>
-    <span role="status" class="server ${status}">${label}</span>
-    <button type="button" data-a="reload" ${busy ? 'disabled' : ''} title="Check for updates and reload from the server">
-      <svg class="icon" aria-hidden="true"><use href="icons.svg#refresh-cw"/></svg>
-      ${busy ? 'Checking for updates…' : status === 'update' ? 'Update & reload' : offline ? 'Retry reload' : 'Check & reload'}
-    </button>
+    <span role="status" class="server ${checking ? 'checking' : status}">${label}</span>
+    ${button('check-server', 'cloud', checking ? 'Checking…' : 'Check', 'Check the server for a new version', busy || checking)}
+    ${button('reload', 'refresh-cw', busy ? 'Reloading…' : 'Reload', 'Download the latest files from the server and reload', busy)}
   </div>`
+}
+
+// Manual check: only updates the status line, never reloads.
+export async function checkNow() {
+  if (busy || checking) return
+  checking = true
+  paint()
+  try {
+    await checkServer()
+  } finally {
+    checking = false
+    paint()
+  }
 }
 
 function paint() {

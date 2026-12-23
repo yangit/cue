@@ -1,4 +1,4 @@
-import { updatePanel, watchServer, reloadApp } from './updates.js'
+import { updatePanel, watchServer, reloadApp, checkNow } from './updates.js'
 import { phoneDetails } from './phones.js'
 import { searchContacts } from './search.js'
 import { groupNames, groupPicker } from './groups.js'
@@ -521,7 +521,7 @@ function shell() {
     !group && filter === 'Trash'
       ? btn('empty-trash', 'Empty Trash', '', 'danger')
       : tool('new', 'New contact', 'plus')
-  root.innerHTML = `<div class="workspace"><aside></aside><div class="middle"><div class="bar">${tool('menu', 'Show sidebar', 'menu', 'mobile')}<h2></h2>${action}</div><label class="search">${icon('search')}<input type="search" aria-label="Search contacts" placeholder="Search" value="${esc(search)}"></label><div id="list"></div></div><article></article></div>`
+  root.innerHTML = `<div class="workspace"><aside></aside><div class="middle"><div class="bar">${tool('menu', 'Show sidebar', 'menu', 'mobile')}<h2></h2>${action}</div><label class="search">${icon('search')}<input type="search" aria-label="Search contacts" placeholder="Search" value="${esc(search)}"><output aria-live="polite" hidden></output></label><div id="list"></div></div><article></article></div>`
   $('.search input').oninput = (e) => {
     search = e.target.value
     render()
@@ -567,27 +567,43 @@ function render() {
   const dates = birthdays(state.contacts)
   const byBirthday = !group && filter === 'Birthdays'
   side(dates)
-  $('.middle h2').textContent = filter
   const trash = !group && filter === 'Trash'
   if (trash) {
     const empty = !state.contacts.some((c) => c.deleted)
     $('[data-a=empty-trash]').hidden = empty
     if (empty) $('.workspace').classList.remove('show')
   }
+  const query = search.trim()
+  // Search covers all active contacts, except inside Trash.
+  const global = query && !trash
+  const listed = byBirthday && !global
+  $('.middle h2').textContent = global ? 'All Contacts' : filter
   const contacts = searchContacts(
     state.contacts
-      .filter((c) => (byBirthday ? dates.has(c.id) : matches(c, filter, group)))
+      .filter((c) =>
+        global
+          ? !c.deleted
+          : byBirthday
+            ? dates.has(c.id)
+            : matches(c, filter, group),
+      )
       .sort((a, b) => a.name.localeCompare(b.name)),
     search,
   )
-  if (byBirthday)
+  if (listed)
     contacts.sort((a, b) => dates.get(a.id).date - dates.get(b.id).date)
+  const found = $('.search output')
+  found.hidden = !query
+  found.title = `${contacts.length} found`
+  found.innerHTML = query
+    ? `${contacts.length}<span class="sr"> found</span>`
+    : ''
   if (!contacts.some((c) => selected === c.id)) selected = contacts[0]?.id
   let letter = ''
   $('#list').innerHTML =
     contacts
       .map((c) => {
-        const birthday = byBirthday && dates.get(c.id)
+        const birthday = listed && dates.get(c.id)
         const first = birthday
             ? birthday.upcoming
               ? 'Within one month'
@@ -616,7 +632,7 @@ function render() {
         )
       })
       .join('') ||
-    `<div class="empty"><p>${q ? 'No results' : trash ? 'Trash is empty' : byBirthday ? 'No birthdays saved' : 'No contacts'}</p>${trash ? '' : btn('import', 'Import contacts', '', 'text')}</div>`
+    `<div class="empty"><p>${query ? 'No results' : trash ? 'Trash is empty' : byBirthday ? 'No birthdays saved' : 'No contacts'}</p>${trash ? '' : btn('import', 'Import contacts', '', 'text')}</div>`
   detail()
 }
 const phoneHint = 'No country code. Check this number before calling.'
@@ -1382,6 +1398,8 @@ function showDetail() {
 async function action(a, v, b) {
   const c = state && current()
   switch (a) {
+    case 'check-server':
+      return checkNow()
     case 'reload':
       return reloadApp(async () => {
         await queue
@@ -1493,10 +1511,36 @@ async function action(a, v, b) {
       return notify('Copied')
     case 'share': {
       const files = [vcFile([c])]
-      if (navigator.canShare?.({ files }))
+      // Desktop share sheets are clumsy for contacts, so show the vCard text.
+      if (
+        matchMedia('(any-pointer: coarse)').matches &&
+        navigator.canShare?.({ files })
+      )
         return navigator.share({ files, title: c.name })
-      return download(files[0])
+      dialog(
+        'Share ' + c.name,
+        `<textarea class="paste" aria-label="Contact as VCF" readonly></textarea>
+        <footer>${btn('download-vcf', 'Download .vcf', 'download', 'text')}${btn('copy-text', 'Copy VCF', 'copy', 'primary')}</footer>`,
+      )
+      const output = modal.querySelector('textarea')
+      output.value = vcard(c, state.photos)
+      output.focus()
+      output.select()
+      output.scrollTop = 0
+      return
     }
+    case 'copy-text': {
+      const output = modal.querySelector('textarea')
+      output.select()
+      try {
+        await navigator.clipboard.writeText(output.value)
+        return notify('Copied')
+      } catch {
+        throw Error('Clipboard access was blocked. Copy the selected text.')
+      }
+    }
+    case 'download-vcf':
+      return download(vcFile([c]))
     case 'import':
       return importForm()
     case 'previous':

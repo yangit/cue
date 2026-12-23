@@ -181,7 +181,7 @@ Local data belongs to the browser profile and site URL where you created it. Che
 <details>
 <summary>Why does Cue still open when the server is offline?</summary>
 
-The app caches its files. **Settings → Application → Check &amp; reload** contacts the server directly. If it’s unavailable, you can continue using the cached version.
+The app caches its files. **Settings → Application → Check** asks the server whether a new version is available, and **Reload** downloads it and restarts the app. If it’s unavailable, you can continue using the cached version.
 
 </details>
 

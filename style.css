@@ -557,7 +557,7 @@ aside h4 {
   margin: 0;
   justify-content: flex-start;
 }
-.preferences .release button {
+.preferences .release [data-a='check-server'] {
   margin-left: auto;
 }
 .settingsActions {
@@ -636,10 +636,26 @@ header,
   width: 17px;
 }
 .search input {
+  flex: 1;
+  min-width: 0;
   padding: 8px 0;
   border: none;
   background: none;
   outline: none;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.search output {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .search:focus-within {
   box-shadow: 0 0 0 2px var(--blue);
