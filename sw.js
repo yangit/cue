@@ -22,10 +22,26 @@ const assets = [
   'book.svg',
   'manifest.webmanifest',
 ].map((path) => new URL(path, self.registration.scope).href)
+const versionUrl = new URL('version.js', self.registration.scope).href
 async function download() {
+  // The CDN caches files for up to 10 minutes after a release, so plain URLs can
+  // return the previous main.js beside the new version.js. A unique query
+  // bypasses both the CDN and the browser cache.
+  const stamp = `v=${self.contactsVersion}-${Date.now()}`
+  const responses = await Promise.all(
+    assets.map(async (url) => {
+      const response = await fetch(`${url}?${stamp}`, { cache: 'reload' })
+      if (!response.ok) throw Error(`Download failed: ${url}`)
+      return response
+    }),
+  )
+  // Never cache a mixed bundle; a failed install keeps the current app.
+  const fetched = await responses[assets.indexOf(versionUrl)].clone().text()
+  if (!fetched.includes(`'${self.contactsVersion}'`))
+    throw Error('Server returned a different version')
+  // Write only after every file downloaded, so a failure leaves the cache intact.
   const cache = await caches.open(cacheName)
-  // addAll is atomic: a failed request leaves the previous offline bundle intact.
-  await cache.addAll(assets.map((url) => new Request(url, { cache: 'reload' })))
+  await Promise.all(assets.map((url, i) => cache.put(url, responses[i])))
 }
 self.addEventListener('install', (event) => {
   event.waitUntil(download())
